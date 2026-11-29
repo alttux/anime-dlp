@@ -111,22 +111,34 @@ class PlaybackSource:
 
     # --- ссылки ----------------------------------------------------------
 
+    def _probe_mp4(self, link: str, max_quality: int) -> bool:
+        """Проверяет доступность прямого MP4 (Range-запрос первого байта).
+
+        Одного сбоя недостаточно для отката на HLS: у Kodik HLS-стриминг
+        нестабилен (см. docstring модуля), а 5xx/обрыв у CDN — событие
+        регулярное, поэтому пробуем дважды с короткой паузой."""
+        test_url = f"https:{link}{max_quality}.mp4"
+        for attempt in range(2):
+            try:
+                resp = get_session().get(
+                    test_url, headers={"Range": "bytes=0-0"}, stream=True, timeout=TIMEOUT
+                )
+                ok = resp.status_code < 400
+                resp.close()
+                if ok:
+                    return True
+            except Exception:
+                pass
+            if attempt == 0:
+                time.sleep(0.3)
+        return False
+
     def _fetch(self, episode: int) -> EpisodeSource:
         link, max_quality, skip = get_download_link(
             self.shikimori_id, episode, self.translation_id
         )
         max_q = int(max_quality)
-        supports_mp4 = True
-        try:
-            test_url = f"https:{link}{max_q}.mp4"
-            resp = get_session().get(
-                test_url, headers={"Range": "bytes=0-0"}, stream=True, timeout=TIMEOUT
-            )
-            if resp.status_code >= 400:
-                supports_mp4 = False
-            resp.close()
-        except Exception:
-            supports_mp4 = False
+        supports_mp4 = self._probe_mp4(link, max_q)
 
         source = EpisodeSource(
             episode=episode,

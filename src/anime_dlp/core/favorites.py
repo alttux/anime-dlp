@@ -10,11 +10,10 @@ DATA_DIR — рядом с токеном, а не в CACHE_DIR, чтобы кн
 сетевого запроса.
 """
 
-import json
 import threading
 
 from anime_dlp.config import DATA_DIR, FAVORITES_FILE
-from anime_dlp.core.cache import atomic_write
+from anime_dlp.core.jsonstore import load_json_file, save_json_file
 
 _lock = threading.Lock()
 _items: list[dict] | None = None  # ленивый кэш содержимого файла
@@ -27,18 +26,13 @@ def _path():
 def _load_locked() -> list[dict]:
     global _items
     if _items is None:
-        try:
-            raw = _path().read_text(encoding="utf-8")
-            data = json.loads(raw)
-        except (OSError, json.JSONDecodeError):
-            data = []
+        data = load_json_file(_path(), [])
         _items = [i for i in data if isinstance(i, dict)] if isinstance(data, list) else []
     return _items
 
 
 def _save_locked() -> None:
-    payload = json.dumps(_items, ensure_ascii=False)
-    atomic_write(_path(), payload.encode("utf-8"))
+    save_json_file(_path(), _items)
 
 
 def load() -> list[dict]:

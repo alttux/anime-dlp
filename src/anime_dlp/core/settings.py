@@ -7,13 +7,12 @@
 """
 
 from datetime import datetime, timezone
-import json
 from pathlib import Path
 import threading
 
 from anime_dlp import about
 from anime_dlp.config import DATA_DIR, DOWNLOAD_DIR, SETTINGS_FILE
-from anime_dlp.core.cache import atomic_write
+from anime_dlp.core.jsonstore import load_json_file, save_json_file
 
 _lock = threading.Lock()
 _settings_data: dict | None = None
@@ -33,10 +32,7 @@ def _path() -> Path:
 def _load_locked() -> dict:
     global _settings_data
     if _settings_data is None:
-        try:
-            raw = json.loads(_path().read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            raw = {}
+        raw = load_json_file(_path(), {})
         _settings_data = dict(DEFAULT_SETTINGS)
         if isinstance(raw, dict):
             _settings_data.update(raw)
@@ -44,7 +40,7 @@ def _load_locked() -> dict:
 
 
 def _save_locked() -> None:
-    atomic_write(_path(), json.dumps(_settings_data, ensure_ascii=False, indent=2).encode("utf-8"))
+    save_json_file(_path(), _settings_data, indent=2)
 
 
 def load_settings() -> dict:
@@ -105,9 +101,7 @@ def export_all_data() -> dict:
 
 
 def export_all_data_to_file(path: Path) -> None:
-    data = export_all_data()
-    payload = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
-    atomic_write(path, payload)
+    save_json_file(path, export_all_data(), indent=2)
 
 
 def import_all_data(data: dict) -> bool:
@@ -152,9 +146,7 @@ def import_all_data(data: dict) -> bool:
 
 
 def import_all_data_from_file(path: Path) -> bool:
-    try:
-        raw = path.read_text(encoding="utf-8")
-        data = json.loads(raw)
-    except (OSError, json.JSONDecodeError):
+    data = load_json_file(path, None)
+    if data is None:
         return False
     return import_all_data(data)

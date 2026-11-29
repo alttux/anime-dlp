@@ -5,14 +5,17 @@ ffmpeg, если CDN Kodik отдаёт только HLS.
   * один пробный запрос `Range: bytes=0-0` сразу говорит и размер файла
     (Content-Range), и поддерживает ли сервер диапазоны (206), и конечный URL
     после редиректов — раньше на это уходило два полных GET;
-  * файл режется на куски по CHUNK_SIZE, NUM_THREADS потоков разбирают их из
-    общей очереди — медленное соединение задерживает только свой кусок, а не
-    1/8 файла, как при статическом разбиении;
+  * файл режется на куски адаптивного размера (не меньше MIN_CHUNK_SIZE и не
+    больше CHUNK_SIZE, минимум ~4 куска на поток), NUM_THREADS потоков
+    разбирают их из общей очереди — медленное соединение задерживает только
+    свой кусок, а не 1/8 файла, как при статическом разбиении, а маленькие
+    файлы тоже используют все потоки;
   * каждый кусок повторяется до MAX_RETRIES раз и продолжает с того байта, на
     котором оборвался;
-  * данные пишутся в `<имя>.part`, готовые куски отмечаются в
-    `<имя>.part.json` — после обрыва/отмены/перезапуска скачивание
-    продолжается с недостающих кусков, а готовый файл появляется под своим
+  * данные пишутся в `<имя>.part`, готовые куски и позиции недокачанных
+    отмечаются в `<имя>.part.json` — после обрыва/отмены/перезапуска
+    скачивание продолжается с недостающих кусков (недокачанный кусок — с
+    сохранённой позиции, а не с нуля), а готовый файл появляется под своим
     именем только целиком (атомарный rename);
   * колбэк прогресса вызывается не чаще PROGRESS_INTERVAL — раньше он
     дёргался на каждые 8 КБ из восьми потоков, и GUI тонул в
@@ -40,7 +43,10 @@ from anime_dlp.core.http import TIMEOUT, get_session
 ProgressCallback = Callable[[int, int], None]
 
 CHUNK_SIZE = 8 * 1024 * 1024
-READ_SIZE = 256 * 1024
+# Нижняя граница размера куска: меньше — overhead на запросы начинает
+# перевешивать выигрыш от параллелизма.
+MIN_CHUNK_SIZE = 2 * 1024 * 1024
+READ_SIZE = 512 * 1024
 MAX_RETRIES = 5
 PROGRESS_INTERVAL = 0.1
 
@@ -51,7 +57,15 @@ _CONTENT_RANGE_TOTAL_RE = re.compile(r"/(\d+)\s*$")
 
 class DownloadCancelled(Exception):
     """Скачивание остановлено через cancel_event. Недокачанный `.part`
-    остаётся на диске — следующий запуск продолжит с того же места."""
+    остаётся на диске — следующий запуск продолжит с того же места.
+
+    position — позиция внутри текущего куска на момент отмены (заполняет
+    _download_chunk), чтобы докачка продолжилась с неё, а не с начала куска.
+    """
+
+    def __init__(self, position: int | None = None):
+        super().__init__()
+        self.position = position
 
 
 class _Progress:
@@ -127,18 +141,39 @@ def _probe(url: str) -> tuple[requests.Response | None, int, bool, str]:
     return response, total, False, response.url
 
 
-def _load_done_chunks(state_path: Path, part_path: Path, total: int, chunk_size: int) -> set[int]:
+def _load_state(
+    state_path: Path, part_path: Path, total: int, chunk_size: int
+) -> tuple[set[int], dict[int, int]]:
+    """Возвращает (готовые куски, позиции недокачанных)."""
     try:
         state = json.loads(state_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return set()
+        return set(), {}
     if (
         not part_path.exists()
         or state.get("total") != total
         or state.get("chunk_size") != chunk_size
     ):
-        return set()
-    return {i for i in state.get("done", []) if isinstance(i, int)}
+        return set(), {}
+    done = {i for i in state.get("done", []) if isinstance(i, int)}
+    partial: dict[int, int] = {}
+    raw_partial = state.get("partial")
+    if isinstance(raw_partial, dict):
+        for key, value in raw_partial.items():
+            if isinstance(value, int):
+                try:
+                    partial[int(key)] = value
+                except (TypeError, ValueError):
+                    continue
+    return done, partial
+
+
+def _choose_chunk_size(total: int) -> int:
+    """Хотя бы ~4 куска на поток, чтобы очередь не выдыхалась раньше времени
+    и все потоки получали работу даже на небольших файлах; верхний предел
+    числа кусков (~10к) защищает state-файл от раздувания на огромных файлах."""
+    size = max(MIN_CHUNK_SIZE, min(CHUNK_SIZE, -(-total // (NUM_THREADS * 4))))
+    return max(size, -(-total // 10_000))
 
 
 def _download_chunk(
@@ -151,10 +186,12 @@ def _download_chunk(
 ) -> None:
     """Качает байты [start, end] с повторами. После обрыва повтор продолжает
     с первого недописанного байта, уже засчитанные в прогресс байты не
-    скачиваются и не считаются второй раз."""
+    скачиваются и не считаются второй раз. При отмене бросает
+    DownloadCancelled с position — позицией, с которой можно продолжить."""
     position = start
     for attempt in range(MAX_RETRIES):
-        _check_cancel(stop)
+        if stop.is_set():
+            raise DownloadCancelled(position)
         # Первая попытка — по URL после редиректов (экономит лишний запрос на
         # каждый кусок); повторы — по исходному, вдруг конечная ссылка CDN
         # протухла.
@@ -174,7 +211,8 @@ def _download_chunk(
                 with open(part_path, "r+b") as f:
                     f.seek(position)
                     for data in response.iter_content(chunk_size=READ_SIZE):
-                        _check_cancel(stop)
+                        if stop.is_set():
+                            raise DownloadCancelled(position)
                         remaining = end + 1 - position
                         if len(data) > remaining:
                             data = data[:remaining]
@@ -200,24 +238,38 @@ def _download_ranges(
     cancel_event: threading.Event | None,
 ) -> None:
     part_path, state_path = _part_paths(filepath)
-    chunk_size = max(CHUNK_SIZE, -(-total // 10_000))  # не больше ~10к кусков
+    chunk_size = _choose_chunk_size(total)
     chunks = [
         (index, start, min(start + chunk_size, total) - 1)
         for index, start in enumerate(range(0, total, chunk_size))
     ]
 
-    done = _load_done_chunks(state_path, part_path, total, chunk_size)
-    if not done:
+    done, partial = _load_state(state_path, part_path, total, chunk_size)
+    if not done and not partial:
         with open(part_path, "wb") as f:
             f.truncate(total)
     already = sum(end - start + 1 for index, start, end in chunks if index in done)
+    # Недокачанные куски продолжаем с сохранённой позиции (клэмпим на случай
+    # повреждённого state-файла) — их байты уже лежат в .part.
+    starts = {index: start for index, start, _ in chunks}
+    for index, position in list(partial.items()):
+        start = starts.get(index)
+        if start is None or not (start < position <= start + chunk_size):
+            del partial[index]
+            continue
+        already += position - start
     progress = _Progress(total, on_progress, done=already)
     progress.report()
 
     state_lock = threading.Lock()
 
     def save_state():
-        payload = {"total": total, "chunk_size": chunk_size, "done": sorted(done)}
+        payload = {
+            "total": total,
+            "chunk_size": chunk_size,
+            "done": sorted(done),
+            "partial": {str(i): p for i, p in sorted(partial.items())},
+        }
         atomic_write(state_path, json.dumps(payload).encode("utf-8"))
 
     pending = deque(c for c in chunks if c[0] not in done)
@@ -231,8 +283,26 @@ def _download_ranges(
                 if not pending:
                     return
                 index, start, end = pending.popleft()
+            with state_lock:
+                resume_from = partial.pop(index, start)
+            if resume_from > end:
+                # Кусок был докачан до конца, но отмена случилась до записи
+                # state-файла — просто отмечаем его готовым.
+                with state_lock:
+                    done.add(index)
+                    save_state()
+                continue
             try:
-                _download_chunk(urls, part_path, start, end, progress, stop)
+                _download_chunk(urls, part_path, resume_from, end, progress, stop)
+            except DownloadCancelled as exc:
+                with state_lock:
+                    # Отмена посреди куска: запоминаем позицию, чтобы при
+                    # докачке не качать его заново с нуля.
+                    if exc.position is not None and start < exc.position <= end:
+                        partial[index] = exc.position
+                        save_state()
+                failed.set()
+                raise
             except BaseException:
                 failed.set()
                 raise
@@ -307,6 +377,24 @@ def _download_via_hls(
         "ffmpeg",
         "-y",
         "-nostdin",
+        # Устойчивость к обрывам CDN: без reconnect-флагов ffmpeg падает на
+        # первом же сброшенном соединении, а без rw_timeout зависший сокет
+        # вешает скачивание навсегда (rw_timeout — в микросекундах).
+        # reconnect_at_eof сознательно не включаем: для m3u8-плейлиста конец
+        # ответа — норма, и ffmpeg с этим флагом уходит в бесконечный цикл
+        # переподключений к серверам, закрывающим соединение после ответа.
+        "-reconnect",
+        "1",
+        "-reconnect_streamed",
+        "1",
+        "-reconnect_delay_max",
+        "5",
+        "-rw_timeout",
+        "20000000",
+        # Keep-alive для сегментов с одного хоста — без него каждый
+        # 6-секундный сегмент заново проходит TCP+TLS рукопожатие.
+        "-multiple_requests",
+        "1",
         "-headers",
         header_lines,
         "-i",

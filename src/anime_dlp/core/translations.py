@@ -22,12 +22,11 @@
 }
 """
 
-import json
 import re
 import threading
 
 from anime_dlp.config import DATA_DIR, TRANSLATIONS_FILE
-from anime_dlp.core.cache import atomic_write
+from anime_dlp.core.jsonstore import load_json_file, save_json_file
 
 _lock = threading.Lock()
 _data: dict | None = None
@@ -40,17 +39,14 @@ def _path():
 def _load_locked() -> dict:
     global _data
     if _data is None:
-        try:
-            raw = json.loads(_path().read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            raw = {}
+        raw = load_json_file(_path(), {})
         _data = raw if isinstance(raw, dict) else {}
         _data.setdefault("by_anime", {})
     return _data
 
 
 def _save_locked() -> None:
-    atomic_write(_path(), json.dumps(_data, ensure_ascii=False).encode("utf-8"))
+    save_json_file(_path(), _data)
 
 
 def _normalize_name(name: str) -> str:

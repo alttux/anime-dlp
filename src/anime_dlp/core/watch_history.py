@@ -15,12 +15,11 @@ series_count запоминается вместе с отметками, что
 series_count = 0, а просмотренная «серия» — 0.
 """
 
-import json
 import threading
 import time
 
 from anime_dlp.config import CACHE_DIR
-from anime_dlp.core.cache import atomic_write
+from anime_dlp.core.jsonstore import load_json_file, save_json_file
 
 HISTORY_FILE = "watched.json"
 
@@ -46,16 +45,13 @@ def _path():
 def _load_locked() -> dict[str, dict]:
     global _data
     if _data is None:
-        try:
-            raw = json.loads(_path().read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            raw = {}
+        raw = load_json_file(_path(), {})
         _data = {k: v for k, v in raw.items() if isinstance(v, dict)} if isinstance(raw, dict) else {}
     return _data
 
 
 def _save_locked() -> None:
-    atomic_write(_path(), json.dumps(_data, ensure_ascii=False).encode("utf-8"))
+    save_json_file(_path(), _data)
 
 
 def _entry_locked(shikimori_id: str) -> dict:
