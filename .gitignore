@@ -177,7 +177,12 @@ flatpak/build-dir/
 flatpak/repo/
 flatpak/flatpak-pip-generator.py
 *.flatpak
-# Избранное GUI (лежит рядом с токеном при запуске из исходников)
+# Избранное, настройки и озвучки GUI (лежат рядом с токеном при запуске из исходников)
 favorites.json
+translations.json
+settings.json
 
+# Swift / macOS native GUI build artifacts
+macos/.build/
+macos/.swiftpm/
 

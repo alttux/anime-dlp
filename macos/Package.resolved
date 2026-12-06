@@ -1,0 +1,15 @@
+{
+  "originHash" : "e75a1ac5511292f19af51ec0d98de92d94e9abc69cfd5f86f356212b67e1f254",
+  "pins" : [
+    {
+      "identity" : "pythonkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/pvieito/PythonKit.git",
+      "state" : {
+        "branch" : "main",
+        "revision" : "fe7d97334600b0fc11fbef5e0525f93eaa68ef7e"
+      }
+    }
+  ],
+  "version" : 3
+}
