@@ -2,9 +2,8 @@
 промпты лежат в genre-posters-prompts/ в корне репозитория. В отличие от
 обложек аниме, эти постеры не качаются по сети и не кэшируются на диск:
 они — часть пакета (src/anime_dlp/gui/assets/genre_posters/) и попадают во
-Flatpak через package-data в pyproject.toml, а в сборки PyInstaller
-(macOS/Windows) — через --add-data (см. packaging/macos/build.sh и
-.github/workflows/windows-build.yml)."""
+Flatpak через package-data в pyproject.toml, а в сборку PyInstaller
+(macOS) — через --add-data (см. packaging/macos/build.sh)."""
 
 from functools import lru_cache
 from importlib import resources

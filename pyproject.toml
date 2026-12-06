@@ -32,8 +32,7 @@ dependencies = [
 
 [project.optional-dependencies]
 gui = [
-    "PyGObject>=3.50.0; sys_platform != 'win32'",
-    "PyQt6>=6.7; sys_platform == 'win32'",
+    "PyGObject>=3.50.0",
 ]
 
 [project.scripts]

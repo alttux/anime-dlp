@@ -145,27 +145,12 @@ pip install ".[gui]"
 
 ### Windows и macOS
 
-Flatpak — только для Linux, но CLI и GUI работают и на Windows, и на macOS.
+Flatpak — только для Linux, но CLI и GUI работают и на macOS (а из исходного
+кода CLI и GTK-версию GUI можно запустить и на Windows).
 
-**Windows**: готовые портативные **CLI `.exe`** и **GUI `.exe`** (на PyQt6,
-ничего дополнительно устанавливать не нужно) собираются автоматически в CI
-на каждый релизный тег — скачать можно во вкладке [Releases][releases],
-либо для последнего коммита в `main` — во вкладке [Actions][actions-win] →
-workflow "Windows build" → артефакты сборки. Файлы автономные (собраны
-PyInstaller'ом), Python ставить не нужно:
-
-```powershell
-.\anime-dlp-windows-x86_64-<версия>.exe -d "$HOME\Videos\Anime"
-.\anime-dlp-gui-windows-x86_64-<версия>.exe
-```
-
-> 🪟 На Windows GUI собран на **PyQt6** (а не GTK4/libadwaita, как на
-> Linux/macOS — для GTK4 нет готовых pip-колёс под Windows), но повторяет
-> тот же интерфейс: экраны, элементы и их расположение совпадают. Собрать
-> его самостоятельно из исходников можно через
-> `packaging/windows/make_ico.sh` + PyInstaller (см. workflow
-> `.github/workflows/windows-build.yml`, job `build-gui`); подробная
-> инструкция по CLI/GTK-GUI из исходников — **[WINDOWS.md](WINDOWS.md)**.
+> **Примечание:** поддержка Qt (PyQt6) и готовых сборок (`.exe`) для Windows
+> прекращена. Актуальная инструкция по запуску CLI и GTK-версии GUI на Windows
+> из исходного кода (через Python / MSYS2) — в **[WINDOWS.md](WINDOWS.md)**.
 
 **macOS**: готовый **`.dmg`-установщик** с GUI (GTK4 + libadwaita, ffmpeg
 внутрь не входит) собирается автоматически в CI на каждый релизный тег —
@@ -175,18 +160,15 @@ PyInstaller'ом), Python ставить не нужно:
 `Applications`.
 
 [releases]: https://github.com/alttux/anime-dlp/releases
-[actions-win]: https://github.com/alttux/anime-dlp/actions/workflows/windows-build.yml
 [actions-macos]: https://github.com/alttux/anime-dlp/actions/workflows/macos-build.yml
 
 > Для серий, которые Kodik отдаёт только через HLS, нужен **ffmpeg** в
-> `PATH`: на Windows — `winget install ffmpeg` или скачать с
-> [ffmpeg.org](https://ffmpeg.org/download.html), на macOS —
-> `brew install ffmpeg`. Без него скачаются только серии с обычной
-> Range-раздачей.
+> `PATH`: на macOS — `brew install ffmpeg`, на Windows — `winget install ffmpeg`
+> или скачать с [ffmpeg.org](https://ffmpeg.org/download.html). Без него
+> скачаются только серии с обычной Range-раздачей.
 >
 > Токен Kodik и папка загрузок по умолчанию (если не указан `-d`) для
-> Windows-exe — `%APPDATA%\anime-dlp` и `~\Downloads`, для macOS-приложения —
-> `~/Library/Application Support/anime-dlp` и `~/Downloads`.
+> macOS-приложения — `~/Library/Application Support/anime-dlp` и `~/Downloads`.
 
 Собрать `.dmg` для macOS самостоятельно из исходников можно скриптами в
 `packaging/macos/` (`make_icns.sh` + `build.sh`) — именно они используются в
@@ -194,28 +176,7 @@ CI, см. `.github/workflows/macos-build.yml`.
 
 **Графический интерфейс (GUI)** на Linux и macOS собирается из исходников,
 так как готовых pip-колёс GTK4/libadwaita для этих платформ (кроме Linux)
-нет — их ставят через системный пакетный менеджер платформы. На Windows
-GUI написан на **PyQt6** (`pip`-колёса есть, ставить ничего системного не
-нужно) и собирается в CI как готовый portable `.exe` — см. раздел выше.
-
-<details>
-<summary><b>GUI на Windows — сборка из исходников (PyQt6)</b></summary>
-
-Готовый `.exe` из CI (см. выше) не требует Python вообще. Чтобы запустить
-GUI из исходников:
-
-```powershell
-git clone https://github.com/alttux/anime-dlp.git
-cd anime-dlp
-python -m pip install ".[gui]"
-anime-dlp --gui
-```
-
-`pip install ".[gui]"` на Windows ставит `PyQt6` (на Linux/macOS — вместо
-него `PyGObject` для GTK4-версии). Для запуска CLI/GTK-GUI из исходников
-через MSYS2 (например, для разработки GTK-версии на Windows) — см.
-[WINDOWS.md](WINDOWS.md).
-</details>
+нет — их ставят через системный пакетный менеджер платформы.
 
 <details>
 <summary><b>GUI на macOS — через Homebrew</b></summary>
@@ -288,9 +249,7 @@ anime-dlp -d ~/Videos/Anime
 
 ### Графический интерфейс
 
-Вместо консольного диалога можно запустить GUI — на Linux и macOS это
-GTK4 + libadwaita, на Windows (portable `.exe` или из исходников) — PyQt6
-с тем же набором экранов и элементов:
+Вместо консольного диалога можно запустить GUI (GTK4 + libadwaita):
 
 ```bash
 anime-dlp --gui
@@ -347,7 +306,7 @@ anime-dlp --gui
 | `-a`, `--about`   | Показать информацию о программе (версия, ссылки, лицензия, библиотеки) и выйти |
 | `-d`, `--dir`     | Директория для скачивания аниме (по умолчанию — директория программы) |
 | `--logging`       | Сохранять весь вывод консоли в файл `anime-dlp.log` внутри директории загрузки |
-| `--gui`           | Запустить графический интерфейс (GTK4 + libadwaita на Linux/macOS, PyQt6 на Windows) вместо консольного диалога |
+| `--gui`           | Запустить графический интерфейс (GTK4 + libadwaita) вместо консольного диалога |
 | `-h`, `--help`    | Показать справку по аргументам                                     |
 
 ### Пример работы
@@ -412,29 +371,13 @@ anime-dlp/
 │   │   ├── prompts.py          # Запросы ввода у пользователя
 │   │   └── display.py          # Оформление вывода (таблицы, баннеры, сообщения, --about)
 │   ├── gui/                     # Графический интерфейс (--gui)
-│   │   ├── __init__.py          # Выбор бэкенда: PyQt6 на Windows, GTK4 на Linux/macOS
-│   │   ├── formatting.py        # Форматирование размера/скорости (общее для gtk/ и qt/)
+│   │   ├── __init__.py          # Точка запуска GUI (GTK4 + libadwaita)
+│   │   ├── formatting.py        # Форматирование размера/скорости
 │   │   ├── prefetch.py          # Фоновая предзагрузка информации об аниме
 │   │   ├── refresh.py           # Очистка всех кэшей по кнопке «Обновить»
-│   │   ├── gtk/                 # Бэкенд на GTK4 + libadwaita (Linux/macOS)
-│   │   │   ├── app.py           # Точка входа GUI, Adw.Application
-│   │   │   ├── window.py        # Главное окно и навигация между экранами
-│   │   │   ├── home_page.py     # Четыре вкладки, кнопки «Обновить» и «О программе»
-│   │   │   ├── catalog_tab.py   # Сетка обложек с бесконечной прокруткой
-│   │   │   ├── categories_tab.py  # Сетка жанров с обложками
-│   │   │   ├── genre_page.py    # Сетка аниме выбранного жанра
-│   │   │   ├── favorites_tab.py # Аниме, отмеченные звёздочкой
-│   │   │   ├── search_tab.py    # Поиск аниме с живыми подсказками
-│   │   │   ├── cover_card.py    # Карточка обложки в сетках
-│   │   │   ├── about_dialog.py  # Окно «О программе» (Adw.AboutDialog)
-│   │   │   ├── details_page.py  # Выбор озвучки и серий, звёздочка, кнопка «Скачать»
-│   │   │   └── download_page.py # Экран скачивания с прогресс-барами
-│   │   └── qt/                  # Бэкенд на PyQt6 (Windows), тот же набор экранов
-│   │       ├── app.py           # Точка входа GUI, QApplication
+│   │   └── gtk/                 # Бэкенд на GTK4 + libadwaita
+│   │       ├── app.py           # Точка входа GUI, Adw.Application
 │   │       ├── window.py        # Главное окно и навигация между экранами
-│   │       ├── widgets.py       # Составные виджеты (карточки, строки, flow-layout)
-│   │       ├── workers.py       # Фоновые QThread-воркеры (поиск/инфо/каталог/скачивание)
-│   │       ├── pixmap_utils.py  # Скругление углов постеров
 │   │       ├── home_page.py     # Четыре вкладки, кнопки «Обновить» и «О программе»
 │   │       ├── catalog_tab.py   # Сетка обложек с бесконечной прокруткой
 │   │       ├── categories_tab.py  # Сетка жанров с обложками
@@ -442,7 +385,7 @@ anime-dlp/
 │   │       ├── favorites_tab.py # Аниме, отмеченные звёздочкой
 │   │       ├── search_tab.py    # Поиск аниме с живыми подсказками
 │   │       ├── cover_card.py    # Карточка обложки в сетках
-│   │       ├── about_dialog.py  # Окно «О программе»
+│   │       ├── about_dialog.py  # Окно «О программе» (Adw.AboutDialog)
 │   │       ├── details_page.py  # Выбор озвучки и серий, звёздочка, кнопка «Скачать»
 │   │       └── download_page.py # Экран скачивания с прогресс-барами
 │   └── core/                   # Основная бизнес-логика
@@ -478,8 +421,7 @@ anime-dlp/
 - [rich](https://github.com/Textualize/rich) — оформление терминального интерфейса, таблицы и прогресс-бары
 - [requests](https://docs.python-requests.org/) — HTTP-запросы и скачивание файлов
 - [beautifulsoup4](https://www.crummy.com/software/BeautifulSoup/) — парсинг HTML
-- [PyGObject](https://pygobject.gnome.org/) + **GTK4** / **libadwaita** — графический интерфейс на Linux/macOS (опционально, `--gui`)
-- [PyQt6](https://pypi.org/project/PyQt6/) — графический интерфейс на Windows (опционально, `--gui`)
+- [PyGObject](https://pygobject.gnome.org/) + **GTK4** / **libadwaita** — графический интерфейс (опционально, `--gui`)
 
 ---
 

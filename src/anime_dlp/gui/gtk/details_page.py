@@ -556,7 +556,7 @@ class DetailsPage(Adw.NavigationPage):
             return
         selectable = [c for c in self.episode_checks.values() if c.get_sensitive()]
         # Не полагаемся на get_active(): в состоянии inconsistent оно может
-        # быть любым. Правило то же, что в Qt: из «ничего» и «частично» —
+        # быть любым. Правило: из «ничего» и «частично» —
         # выбрать все, из «все» — снять.
         active = not all(c.get_active() for c in selectable)
         self._syncing_select_all = True

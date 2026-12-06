@@ -1,6 +1,6 @@
 # Суть проекта
 Проект предназначен для скачивания аниме (например, на домашнем сервере) через
-CLI **или** GUI (GTK4/libadwaita на Linux/macOS, PyQt6 на Windows) при помощи
+CLI **или** GUI (GTK4/libadwaita) при помощи
 библиотеки
 [anime-parsers-ru](https://github.com/YaNesyTortiK/AnimeParsers), используя
 плеер Kodik. Пакет называется `anime-dlp`, устанавливается как консольная
@@ -123,19 +123,13 @@ singleton `KodikParser`, сохранённый токен Kodik) и затем 
 во все последующие запросы и «Главное» начинает показывать тайтлы последнего
 открытого жанра.
 
-У GUI два бэкенда с идентичным набором экранов и порядком элементов:
-**GTK4 + libadwaita** (`gui/gtk/`, Linux/macOS) и **PyQt6** (`gui/qt/`,
-Windows — у GTK4/libadwaita нет pip-колёс под Windows, у PyQt6 есть).
-`gui/__init__.py` сам выбирает бэкенд по `sys.platform`
-(`ANIME_DLP_GUI_BACKEND=gtk|qt` переопределяет выбор — например, чтобы
-запустить GTK-версию на Windows через MSYS2, см. `WINDOWS.md`). GUI —
-опциональная зависимость (`pyproject.toml` → `[project.optional-dependencies].gui`
-ставит `PyGObject` на Linux/macOS и `PyQt6` на Windows через PEP 508
-environment markers, через `pip install ".[gui]"`), поэтому оба бэкенда
-импортируются лениво (только при `--gui`), чтобы CLI не требовал ни GTK, ни
-Qt.
+GUI реализован на **GTK4 + libadwaita** (`gui/gtk/`).
+GUI — опциональная зависимость (`pyproject.toml` →
+`[project.optional-dependencies].gui` ставит `PyGObject`, через
+`pip install ".[gui]"`), поэтому импортируется лениво (только при `--gui`),
+чтобы CLI не требовал GTK.
 
-## Онлайн-плеер (пока только GTK)
+## Онлайн-плеер
 Напротив каждой серии на странице аниме — кнопка ▶; она открывает
 `gtk/player_page.py` для выбранной озвучки. Плеер стримит видео Kodik
 (прямой MP4 по HTTP Range с фолбэком на HLS-манифест, что предотвращает
@@ -183,14 +177,14 @@ anime-dlp/
 │   │   ├── prompts.py            # Запросы ввода у пользователя
 │   │   └── display.py            # Оформление вывода (таблицы, панели, баннеры, сообщения, --about)
 │   ├── gui/                       # Графический интерфейс (--gui)
-│   │   ├── __init__.py            # Выбор бэкенда: PyQt6 на Windows, GTK4 на Linux/macOS (ANIME_DLP_GUI_BACKEND)
-│   │   ├── formatting.py          # Форматирование размера/скорости, итог скачивания (общее для gtk/ и qt/)
-│   │   ├── desktop.py             # «Показать в папке» средствами ОС (Windows/macOS), общее для gtk/ и qt/
-│   │   ├── prefetch.py            # Фоновая предзагрузка озвучек/серий (общая для gtk/ и qt/)
+│   │   ├── __init__.py            # Точка входа run_gui (GTK4 + libadwaita)
+│   │   ├── formatting.py          # Форматирование размера/скорости, итог скачивания
+│   │   ├── desktop.py             # «Показать в папке» средствами ОС (Windows/macOS)
+│   │   ├── prefetch.py            # Фоновая предзагрузка озвучек/серий
 │   │   ├── refresh.py             # Очистка всех кэшей и токена по кнопке «Обновить»
-│   │   ├── genre_posters.py       # Статичные AI-обложки жанров (общее для gtk/ и qt/, см. assets/)
+│   │   ├── genre_posters.py       # Статичные AI-обложки жанров (см. assets/)
 │   │   ├── assets/genre_posters/  # 19 JPG-обложек жанров, входят в пакет (package-data)
-│   │   ├── gtk/                   # Бэкенд GTK4 + libadwaita (Linux/macOS)
+│   │   └── gtk/                   # Бэкенд GTK4 + libadwaita
 │   │   │   ├── app.py             # Точка входа GUI, Adw.Application, глобальный CSS
 │   │   │   ├── window.py          # Главное окно, Adw.NavigationView, тосты
 │   │   │   ├── home_page.py       # Четыре вкладки + кнопки «О программе» и «Обновить» в шапке
@@ -202,23 +196,7 @@ anime-dlp/
 │   │   │   ├── cover_card.py      # Карточка обложки в сетках (умеет быть карточкой жанра)
 │   │   │   ├── about_dialog.py    # Окно «О программе» (Adw.AboutDialog, фолбэк Adw.AboutWindow)
 │   │   │   ├── details_page.py    # Информация об аниме, звёздочка, выбор озвучки и серий (▶, отметки просмотра), «Скачать»
-│   │   │   ├── player_page.py     # Онлайн-плеер (GStreamer playbin → gtk4paintablesink), только GTK
-│   │   │   └── download_page.py   # Экран скачивания с прогресс-барами, «Открыть»/«Показать в папке»
-│   │   └── qt/                    # Бэкенд PyQt6 (Windows), тот же набор экранов и порядок элементов
-│   │       ├── app.py             # Точка входа GUI, QApplication
-│   │       ├── window.py          # Главное окно, навигация (QStackedWidget) и toast-оверлей
-│   │       ├── widgets.py         # Составные виджеты и QSS (карточки/строки/flow-layout/шапка)
-│   │       ├── workers.py         # Фоновые QThread-воркеры (поиск/инфо/постер/каталог/жанры/скачивание)
-│   │       ├── pixmap_utils.py    # Скругление углов постеров
-│   │       ├── home_page.py       # Четыре вкладки + кнопки «О программе» и «Обновить» в шапке
-│   │       ├── catalog_tab.py     # Сетка обложек с бесконечной прокруткой (параметризуется loader'ом)
-│   │       ├── categories_tab.py  # Сетка жанров с обложками
-│   │       ├── genre_page.py      # Сетка аниме выбранного жанра (тот же CatalogTab)
-│   │       ├── favorites_tab.py   # Аниме, отмеченные звёздочкой
-│   │       ├── search_tab.py      # Поиск аниме с живыми подсказками
-│   │       ├── cover_card.py      # Карточка обложки в сетках (умеет быть карточкой жанра)
-│   │       ├── about_dialog.py    # Окно «О программе» (QDialog)
-│   │       ├── details_page.py    # Информация об аниме, звёздочка, выбор озвучки и серий, «Скачать»
+│   │       ├── player_page.py     # Онлайн-плеер (GStreamer playbin → gtk4paintablesink)
 │   │       └── download_page.py   # Экран скачивания с прогресс-барами, «Открыть»/«Показать в папке»
 │   └── core/                     # Основная бизнес-логика (используется и CLI, и GUI)
 │       ├── __init__.py           # Стабильный публичный API ядра (ленивые реэкспорты) для клиентов
@@ -232,7 +210,7 @@ anime-dlp/
 │       ├── translations.py       # Выбранные озвучки: DATA_DIR/translations.json
 │       ├── playback.py           # Источник серий для плеера: ссылки/качества/след.-пред. серия, кэш и предзагрузка, пробинг MP4 с повтором
 │       ├── downloader.py         # Скачивание файла: адаптивные Range-куски с повторами, .part + докачка (в т.ч. позиций оборванных кусков), отмена, HLS через ffmpeg
-│       ├── episodes.py           # Пакет серий для CLI и обоих GUI: предзагрузка ссылки на след. серию, отмена
+│       ├── episodes.py           # Пакет серий для CLI и GUI: предзагрузка ссылки на след. серию, отмена
 │       ├── http.py               # Потоковые keep-alive сессии requests, таймауты и retry-политика (5xx/обрывы)
 │       └── token_manager.py      # Хранение, получение и удаление Kodik-токена
 ├── data/                          # Desktop-файл, AppStream-метаданные и иконка для Flatpak
@@ -242,25 +220,20 @@ anime-dlp/
 ├── packaging/
 │   ├── pyinstaller_entry.py       # Точка входа для ручной PyInstaller-сборки CLI (любая платформа)
 │   ├── macos_gui_entry.py         # Точка входа GUI для macOS .app-бандла (PyInstaller, --windowed)
-│   ├── windows_gui_entry.py       # Точка входа GUI (PyQt6) для Windows .exe-бандла (PyInstaller, --windowed)
-│   ├── macos/
-│   │   ├── make_icns.sh           # SVG-иконка проекта → AnimeDlp.icns (rsvg-convert + iconutil)
-│   │   └── build.sh               # Сборка dist/AnimeDlp.app через PyInstaller (GTK4/libadwaita из Homebrew)
-│   └── windows/
-│       ├── make_ico.sh            # SVG-иконка проекта → AnimeDlp.ico (rsvg-convert + Pillow)
-│       └── AnimeDlp.ico           # Сгенерированная иконка для Windows GUI .exe
+│   └── macos/
+│       ├── make_icns.sh           # SVG-иконка проекта → AnimeDlp.icns (rsvg-convert + iconutil)
+│       └── build.sh               # Сборка dist/AnimeDlp.app через PyInstaller (GTK4/libadwaita из Homebrew)
 ├── scripts/
 │   └── bump_version.py            # Увеличивает patch-версию в pyproject.toml и metainfo.xml на 1
 ├── screenshots/                   # Скриншоты GUI для README
 ├── genre-posters-prompts/         # Промпты NanoBanana для AI-обложек жанров (сами картинки — в пакете, gui/assets/genre_posters/)
 ├── .github/workflows/
 │   ├── flatpak.yml                # CI: сборка Flatpak (Linux)
-│   ├── windows-build.yml          # CI: сборка Windows CLI .exe и GUI .exe (PyQt6, PyInstaller)
 │   └── macos-build.yml            # CI: сборка macOS .app + .dmg-установщика (GUI, Homebrew + PyInstaller)
 ├── build.sh                       # Сборка Python-пакета (wheel/sdist) + бамп версии
 ├── pyproject.toml                 # Метаданные и зависимости пакета
 ├── requirements.txt                # Зафиксированные версии зависимостей
-├── WINDOWS.md                      # Подробная пошаговая инструкция: CLI+GUI на Windows из исходников
+├── WINDOWS.md                      # Подробная пошаговая инструкция: CLI и GTK-GUI на Windows из исходников
 └── LICENSE.txt                     # Лицензия MIT
 ```
 
@@ -289,10 +262,10 @@ anime-dlp/
   по ней же следующий запуск отличает свой бамп-коммит от обычного пуша и
   не бампает версию повторно) и пушит обратно в `main`, затем создаёт и
   пушит git-тег `v<версия>`, создаёт под него GitHub Release
-  (`gh release create`) и вызывает `windows-build.yml`, `macos-build.yml` и
+  (`gh release create`) и вызывает `macos-build.yml` и
   `flatpak.yml` как reusable workflows (`workflow_call`, вход `tag_name`) —
   они собирают файлы (со встроенной версией — см. ниже) и прикрепляют их к
-  этому релизу. Три build-workflow'а больше НЕ запускаются напрямую по
+  этому релизу. Оба build-workflow'а больше НЕ запускаются напрямую по
   пушу тега (раньше запускались и так — это приводило к двойной сборке на
   каждый релиз), только через `workflow_call` из `release.yml` — но
   по-прежнему запускаются как обычный CI (без прикрепления к релизу) на
@@ -328,25 +301,6 @@ anime-dlp/
   `CFBundleVersion` в `Info.plist` через `PlistBuddy`, упаковывает в `.dmg`
   через `create-dmg` и прикрепляет его к GitHub Release при вызове из
   `release.yml`.
-- Windows (GitHub Actions, `.github/workflows/windows-build.yml`, два
-  job'а): `build` собирает автономный CLI-исполняемый файл (`.exe`, без
-  GUI) через PyInstaller (`packaging/pyinstaller_entry.py`); `build-gui`
-  собирает автономный GUI-исполняемый файл на **PyQt6** (`.exe`,
-  `--windowed`) через PyInstaller (`packaging/windows_gui_entry.py`,
-  иконка `packaging/windows/AnimeDlp.ico`) — в отличие от GTK4/libadwaita,
-  у PyQt6 есть готовые pip-колёса под Windows, поэтому сборка полностью
-  автоматическая, без MSYS2; сборка `build-gui` тоже получает `--add-data`
-  для `gui/assets/genre_posters/` (тот же смысл, что на macOS). Оба вызова
-  PyInstaller получают `--copy-metadata anime-dlp` (тот же смысл, что и на
-  macOS) и
-  `--version-file` со сгенерированным на лету VSVersionInfo-ресурсом (шаг
-  «Generate Windows version resource» — вручную собирает `.txt` в формате
-  `PyInstaller.utils.win32.versioninfo`, без сторонних пакетов), поэтому у
-  готовых `.exe` версия видна и в свойствах файла в Проводнике. Оба `.exe`
-  прикрепляются к GitHub Release при вызове из `release.yml`. GTK-версию
-  GUI на Windows всё ещё можно запустить из исходников вручную через MSYS2
-  (`ANIME_DLP_GUI_BACKEND=gtk`, см. `WINDOWS.md`) — например, для
-  разработки самого GTK-бэкенда.
 - Flatpak — только для Linux (сборка через `flatpak.yml`). Готовых
   GTK4-пакетов для macOS в pip нет — их устанавливают через Homebrew (см.
   README → «Windows и macOS»).

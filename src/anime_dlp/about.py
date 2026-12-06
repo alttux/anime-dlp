@@ -1,5 +1,5 @@
-"""Сведения о программе — единый источник для CLI (`--about`) и диалогов
-«О программе» в обоих GUI-бэкендах.
+"""Сведения о программе — единый источник для CLI (`--about`) и диалога
+«О программе» в GUI.
 
 Версия берётся только из anime_dlp.__version__ (метаданные установленного
 пакета): её единственный статический источник — pyproject.toml, который в CI
@@ -46,10 +46,5 @@ LIBRARIES: list[tuple[str, str, str]] = [
         "PyGObject + GTK4/libadwaita",
         "https://pygobject.gnome.org/",
         "графический интерфейс на Linux и macOS",
-    ),
-    (
-        "PyQt6",
-        "https://pypi.org/project/PyQt6/",
-        "графический интерфейс на Windows",
     ),
 ]

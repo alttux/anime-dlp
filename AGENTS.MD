@@ -134,13 +134,11 @@ anime-dlp/
 ├── screenshots/                   # Скриншоты GUI для README
 ├── .github/workflows/
 │   ├── flatpak.yml                # CI: сборка Flatpak (Linux)
-│   ├── windows-build.yml          # CI: сборка Windows CLI .exe (PyInstaller, без GUI)
-│   ├── macos-build.yml            # CI: сборка macOS Apple Silicon .app + .dmg (GUI, Homebrew + PyInstaller)
-│   └── macos-universal-build.yml  # CI: универсальная сборка macOS universal2 (arm64 + x86_64, PyQt6 + delocate-merge)
+│   └── macos-build.yml            # CI: сборка macOS Apple Silicon .app + .dmg (GUI, Homebrew + PyInstaller)
 ├── build.sh                       # Сборка Python-пакета (wheel/sdist) + бамп версии
 ├── pyproject.toml                 # Метаданные и зависимости пакета
 ├── requirements.txt                # Зафиксированные версии зависимостей
-├── WINDOWS.md                      # Подробная пошаговая инструкция: CLI+GUI на Windows из исходников
+├── WINDOWS.md                      # Подробная пошаговая инструкция: CLI и GTK-GUI на Windows из исходников
 └── LICENSE.txt                     # Лицензия MIT
 ```
 
@@ -164,13 +162,6 @@ anime-dlp/
   любого из них.
 - macOS (GitHub Actions):
   - Apple Silicon (`.github/workflows/macos-build.yml`, `runs-on: macos-15`, `aarch64`): ставит GTK4/libadwaita/PyGObject/GStreamer через Homebrew, генерирует иконку (`packaging/macos/make_icns.sh`), собирает `dist/AnimeDlp.app` через PyInstaller (`packaging/macos/build.sh` + `packaging/macos_gui_entry.py`), упаковывает в `.dmg` через `create-dmg` и прикрепляет к GitHub Release.
-  - Universal (`.github/workflows/macos-universal-build.yml`, `runs-on: macos-latest`, `universal2`): собирает толстый universal2-бинарник (arm64 + x86_64) на базе официального Python 3.12 universal2 с мержем нативных срезов через `delocate-merge`, собирает `dist/AnimeDlp.app` с валидацией через `lipo -archs` и упаковывает в `AnimeDlp-macOS-<версия>-universal.dmg`.
-- Windows (GitHub Actions, `.github/workflows/windows-build.yml`): собирает
-  автономный CLI-исполняемый файл (`.exe`, без GUI) через PyInstaller
-  (`packaging/pyinstaller_entry.py`) и прикрепляет его к GitHub Release при
-  пуше тега `v*.*.*`. GUI под Windows автоматически не собирается (готовых
-  pip-колёс GTK4/libadwaita нет) — запускается из исходников вручную через
-  MSYS2, подробная инструкция в `WINDOWS.md`.
 - Flatpak — только для Linux (сборка через `flatpak.yml`). Готовых
   GTK4-пакетов для Windows/macOS в pip нет — их устанавливают через
   системный пакетный менеджер платформы (см. README → «Windows и macOS»).

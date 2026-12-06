@@ -8,9 +8,9 @@ name: Create Release
 # — версия больше нигде вручную не бампается (ни разработчиком, ни
 # build.sh/flatpak/build.sh). Затем создаёт и пушит тег v<версия>, создаёт
 # под него GitHub Release (`gh release create`, с автоматически
-# сгенерированными release notes) и запускает сборки Windows/macOS/Flatpak
+# сгенерированными release notes) и запускает сборки macOS/Flatpak
 # как reusable workflows — они прикрепляют собранные файлы (со встроенной
-# версией — см. windows-build.yml/macos-build.yml) к уже существующему
+# версией — см. macos-build.yml) к уже существующему
 # релизу.
 #
 # Пуш от GITHUB_TOKEN не запускает workflow'ы повторно (стандартная защита
@@ -97,16 +97,6 @@ jobs:
             --title "${{ steps.bump.outputs.tag }}" \
             --generate-notes
 
-  windows:
-    name: Windows artifacts
-    needs: tag
-    if: needs.tag.outputs.should_release == 'true'
-    permissions:
-      contents: write
-    uses: ./.github/workflows/windows-build.yml
-    with:
-      tag_name: ${{ needs.tag.outputs.tag }}
-
   macos:
     name: macOS artifacts (ARM64)
     needs: tag
@@ -114,16 +104,6 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/macos-build.yml
-    with:
-      tag_name: ${{ needs.tag.outputs.tag }}
-
-  macos-universal:
-    name: macOS artifacts (Universal2)
-    needs: tag
-    if: needs.tag.outputs.should_release == 'true'
-    permissions:
-      contents: write
-    uses: ./.github/workflows/macos-universal-build.yml
     with:
       tag_name: ${{ needs.tag.outputs.tag }}
 

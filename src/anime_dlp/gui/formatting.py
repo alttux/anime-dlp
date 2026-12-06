@@ -40,8 +40,7 @@ class SpeedTracker:
 
 
 def summarize_result(result: BatchResult, download_dir: Path) -> tuple[str, str]:
-    """(заголовок, описание) итогового экрана скачивания — один текст для
-    GTK и Qt."""
+    """(заголовок, описание) итогового экрана скачивания."""
     if result.cancelled:
         return (
             "Скачивание отменено",
