@@ -2,8 +2,42 @@ import AppKit
 import AVKit
 import SwiftUI
 
+final class PassthroughHostingView<Content: View>: NSHostingView<Content> {
+    weak var session: PlayerSession?
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, bounds.contains(point), let session else { return nil }
+        let yFromTop = isFlipped ? point.y : (bounds.height - point.y)
+
+        // 1. Error retry card in center
+        if session.errorMessage != nil {
+            if abs(point.x - bounds.midX) < 250 && abs(yFromTop - bounds.midY) < 130 {
+                return super.hitTest(point)
+            }
+        }
+
+        // 2. Top Liquid Glass episode/quality pill
+        if yFromTop >= 0 && yFromTop <= 68 && abs(point.x - bounds.midX) < 340 {
+            return super.hitTest(point)
+        }
+
+        // 3. Bottom-right "Пропустить заставку" button
+        if session.activeSkipEnd != nil {
+            if point.x >= bounds.width - 280
+                && yFromTop >= bounds.height - 156
+                && yFromTop <= bounds.height - 82 {
+                return super.hitTest(point)
+            }
+        }
+
+        // Pass all other mouse events straight through to AVPlayerView & its native controls!
+        return nil
+    }
+}
+
 final class InteractiveAVPlayerView: AVPlayerView {
     weak var session: PlayerSession?
+    var overlayHostingView: NSView?
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -20,6 +54,8 @@ final class InteractiveAVPlayerView: AVPlayerView {
 
 struct NativeAVPlayerView: NSViewRepresentable {
     @ObservedObject var session: PlayerSession
+    @EnvironmentObject var appState: AppState
+    @EnvironmentObject var themeManager: ThemeManager
 
     func makeCoordinator() -> Coordinator {
         Coordinator(session: session)
@@ -37,6 +73,23 @@ struct NativeAVPlayerView: NSViewRepresentable {
         playerView.pictureInPictureDelegate = context.coordinator
         playerView.delegate = context.coordinator
         playerView.actionPopUpButtonMenu = session.buildActionMenu()
+
+        let overlayRoot = PlayerOverlayView(session: session)
+            .environmentObject(appState)
+            .environmentObject(themeManager)
+        let hostingView = PassthroughHostingView(rootView: overlayRoot)
+        hostingView.session = session
+        hostingView.translatesAutoresizingMaskIntoConstraints = false
+        hostingView.layer?.backgroundColor = .clear
+        playerView.addSubview(hostingView)
+        NSLayoutConstraint.activate([
+            hostingView.leadingAnchor.constraint(equalTo: playerView.leadingAnchor),
+            hostingView.trailingAnchor.constraint(equalTo: playerView.trailingAnchor),
+            hostingView.topAnchor.constraint(equalTo: playerView.topAnchor),
+            hostingView.bottomAnchor.constraint(equalTo: playerView.bottomAnchor),
+        ])
+        playerView.overlayHostingView = hostingView
+
         session.playerViewRef = playerView
         context.coordinator.observeWindowFullscreen(for: playerView)
         return playerView
@@ -47,6 +100,7 @@ struct NativeAVPlayerView: NSViewRepresentable {
         if nsView.player !== session.player {
             nsView.player = session.player
         }
+        nsView.overlayHostingView?.isHidden = !appState.isOnPlayerPage
         nsView.actionPopUpButtonMenu = session.buildActionMenu()
         session.playerViewRef = nsView
     }
@@ -93,7 +147,6 @@ struct NativeAVPlayerView: NSViewRepresentable {
         nonisolated func playerViewShouldAutomaticallyDismissAtPicture(
             inPictureStart playerView: AVPlayerView
         ) -> Bool {
-            // Keep main window open so user can navigate catalog/favorites while PiP floats!
             false
         }
 

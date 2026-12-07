@@ -38,6 +38,8 @@ final class PlayerSession: ObservableObject {
     private var lastSavedAt: Double = 0.0
     private var notifiedNinetyPercentForEpisode: Int?
     private var didAttemptHLSFallback: Bool = false
+    private var didHandleReadyForCurrentItem: Bool = false
+    private var activeSeekCount: Int = 0
 
     private var timeObserverToken: Any?
     private var itemStatusObservation: NSKeyValueObservation?
@@ -229,6 +231,8 @@ final class PlayerSession: ObservableObject {
         resolved = nil
         wantPlaying = autoplay
         didAttemptHLSFallback = false
+        didHandleReadyForCurrentItem = false
+        activeSeekCount = 0
         notifiedNinetyPercentForEpisode = nil
         duration = 0.0
         currentPosition = startAt ?? 0.0
@@ -284,6 +288,8 @@ final class PlayerSession: ObservableObject {
         loadToken &+= 1
         let token = loadToken
         didAttemptHLSFallback = false
+        didHandleReadyForCurrentItem = false
+        activeSeekCount = 0
         errorMessage = nil
         isLoading = true
         loadingText = "Переключение на \(quality)p…"
@@ -323,6 +329,7 @@ final class PlayerSession: ObservableObject {
             return
         }
 
+        didHandleReadyForCurrentItem = false
         let headers = PythonBridge.shared.metadata?.headers ?? [:]
         let asset = AVURLAsset(
             url: url,
@@ -336,6 +343,8 @@ final class PlayerSession: ObservableObject {
                 guard let self, token == self.loadToken else { return }
                 switch item.status {
                 case .readyToPlay:
+                    guard !self.didHandleReadyForCurrentItem else { return }
+                    self.didHandleReadyForCurrentItem = true
                     self.onItemReadyToPlay(item: item, seekTarget: seekTarget, token: token)
                 case .failed:
                     let errDesc = item.error?.localizedDescription ?? "Неизвестная ошибка потока"
@@ -386,9 +395,14 @@ final class PlayerSession: ObservableObject {
            target >= 1.0,
            (duration <= 0 || target < duration - 15.0) {
             let cmTarget = CMTime(seconds: target, preferredTimescale: 600)
-            player.seek(to: cmTarget, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            let tol = CMTime(seconds: 0.5, preferredTimescale: 600)
+            activeSeekCount += 1
+            currentPosition = target
+            player.seek(to: cmTarget, toleranceBefore: tol, toleranceAfter: tol) { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    guard let self, token == self.loadToken else { return }
+                    guard let self else { return }
+                    self.activeSeekCount = max(0, self.activeSeekCount - 1)
+                    guard token == self.loadToken else { return }
                     self.isLoading = false
                     if self.wantPlaying {
                         self.player.play()
@@ -447,8 +461,15 @@ final class PlayerSession: ObservableObject {
             clamped = max(0.0, seconds)
         }
         currentPosition = clamped
+        activeSeekCount += 1
         let cm = CMTime(seconds: clamped, preferredTimescale: 600)
-        player.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)
+        let tol = CMTime(seconds: 0.25, preferredTimescale: 600)
+        player.seek(to: cm, toleranceBefore: tol, toleranceAfter: tol) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.activeSeekCount = max(0, self.activeSeekCount - 1)
+            }
+        }
     }
 
     func adjustVolume(_ delta: Float) {
@@ -497,7 +518,9 @@ final class PlayerSession: ObservableObject {
         guard player.currentItem != nil, !isLoading, errorMessage == nil else { return }
         let secs = time.seconds
         guard secs.isFinite && secs >= 0 else { return }
-        currentPosition = secs
+        if activeSeekCount == 0 {
+            currentPosition = secs
+        }
 
         if let itemDur = player.currentItem?.duration.seconds, itemDur.isFinite && itemDur > 0 {
             duration = itemDur

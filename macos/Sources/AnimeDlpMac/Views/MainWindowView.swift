@@ -14,7 +14,7 @@ struct MainWindowView: View {
 
             NavigationStack(path: $appState.navigationPath) {
                 homeTabsContent
-                    .navigationTitle(appState.metadata.appTitle)
+                    .navigationTitle("")
                     .toolbarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItemGroup(placement: .navigation) {
@@ -96,20 +96,14 @@ struct MainWindowView: View {
             // Persistent AVPlayerView + Liquid Glass overlay host:
             // Stays mounted in NSWindow when PiP is active so pressing Back never kills native PiP!
             if appState.isOnPlayerPage || playerSession.isPiPActive {
-                ZStack {
-                    NativeAVPlayerView(session: playerSession)
-
-                    if appState.isOnPlayerPage {
-                        PlayerOverlayView(session: playerSession)
-                    }
-                }
-                .id("persistent-avplayer-host")
-                .frame(
-                    maxWidth: appState.isOnPlayerPage ? .infinity : 1,
-                    maxHeight: appState.isOnPlayerPage ? .infinity : 1
-                )
-                .opacity(appState.isOnPlayerPage ? 1.0 : 0.001)
-                .allowsHitTesting(appState.isOnPlayerPage)
+                NativeAVPlayerView(session: playerSession)
+                    .id("persistent-avplayer-host")
+                    .frame(
+                        maxWidth: appState.isOnPlayerPage ? .infinity : 1,
+                        maxHeight: appState.isOnPlayerPage ? .infinity : 1
+                    )
+                    .opacity(appState.isOnPlayerPage ? 1.0 : 0.001)
+                    .allowsHitTesting(appState.isOnPlayerPage)
             }
 
             // Floating Liquid Glass Toast Overlay

@@ -314,9 +314,9 @@ final class PythonBridge: @unchecked Sendable {
     private func cleanPythonErrorMessage(_ error: PythonError) -> String {
         switch error {
         case .exception(let obj, _):
-            return String(obj) ?? error.localizedDescription
+            return String(Python.str(obj)) ?? String(obj) ?? error.description
         case .invalidCall(let obj):
-            return "Invalid Python call: \(String(obj) ?? "")"
+            return "Invalid Python call: \(String(Python.str(obj)) ?? "")"
         case .invalidModule(let name):
             return "Invalid Python module: \(name)"
         }

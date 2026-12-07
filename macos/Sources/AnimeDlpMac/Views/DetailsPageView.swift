@@ -156,10 +156,12 @@ struct DetailsPageView: View {
                                 Text("Shikimori")
                             }
                             .font(.callout.weight(.medium))
+                            .foregroundStyle(themeManager.colors.primaryText)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
                         }
-                        .buttonStyle(.glass)
+                        .buttonStyle(.plain)
+                        .glassEffect(themeManager.interactiveGlass, in: .capsule)
                         .help("Открыть на Shikimori (\(shikiURLStr))")
                     }
 
@@ -190,6 +192,10 @@ struct DetailsPageView: View {
                                 .foregroundStyle(themeManager.colors.primaryText)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 4)
+                                .background(
+                                    Capsule()
+                                        .fill(themeManager.colors.accent.opacity(0.16))
+                                )
                                 .glassEffect(themeManager.barGlass, in: .capsule)
                         }
                     }

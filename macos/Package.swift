@@ -27,6 +27,9 @@ let package = Package(
             dependencies: [
                 .product(name: "PythonKit", package: "PythonKit")
             ],
+            exclude: [
+                "Resources/__pycache__"
+            ],
             resources: [
                 .copy("Resources/macos_bridge.py")
             ],

@@ -40,13 +40,22 @@ def init_runtime(is_bundled: bool = False) -> str:
                 path_parts.insert(0, ep)
         os.environ["PATH"] = ":".join(path_parts)
 
-        from anime_dlp import about, config
-        from anime_dlp.core import GENRES
-        from anime_dlp.gui import formatting
+        from anime_dlp import config
+
+        e2e_sandbox = os.environ.get("ANIME_DLP_E2E_SANDBOX_DIR", "").strip()
+        if e2e_sandbox:
+            sb = Path(e2e_sandbox)
+            config.DATA_DIR = sb / "data"
+            config.CACHE_DIR = sb / "cache"
+            config.DOWNLOAD_DIR = sb / "downloads"
 
         config.DATA_DIR.mkdir(parents=True, exist_ok=True)
         config.CACHE_DIR.mkdir(parents=True, exist_ok=True)
         config.DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+        from anime_dlp import about
+        from anime_dlp.core import GENRES
+        from anime_dlp.gui import formatting
         _initialized = True
 
         libraries = []

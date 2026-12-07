@@ -38,10 +38,27 @@ struct AnimeDlpMacApp: App {
     @StateObject private var appState: AppState
     @StateObject private var playerSession = PlayerSession()
 
+    private let isE2EVerify: Bool
+    private let e2eScreenshotDir: String?
+
     init() {
         let args = CommandLine.arguments
         if args.contains("--self-test") {
             Self.runSelfTestAndExit()
+        }
+
+        if let e2eIdx = args.firstIndex(of: "--e2e-verify") {
+            self.isE2EVerify = true
+            if e2eIdx + 1 < args.count && !args[e2eIdx + 1].hasPrefix("-") {
+                self.e2eScreenshotDir = args[e2eIdx + 1]
+            } else {
+                self.e2eScreenshotDir = nil
+            }
+            let sbPath = NSTemporaryDirectory() + "anime-dlp-e2e-\(ProcessInfo.processInfo.processIdentifier)"
+            setenv("ANIME_DLP_E2E_SANDBOX_DIR", sbPath, 1)
+        } else {
+            self.isE2EVerify = false
+            self.e2eScreenshotDir = nil
         }
 
         var cliDir: String?
@@ -88,6 +105,14 @@ struct AnimeDlpMacApp: App {
                 .frame(minWidth: 900, minHeight: 620)
                 .onAppear {
                     themeManager.attachAppAppearanceObserverIfNeeded()
+                    if isE2EVerify {
+                        E2EVerifier.start(
+                            appState: appState,
+                            themeManager: themeManager,
+                            playerSession: playerSession,
+                            screenshotDir: e2eScreenshotDir
+                        )
+                    }
                 }
         }
         .defaultSize(width: 1080, height: 740)

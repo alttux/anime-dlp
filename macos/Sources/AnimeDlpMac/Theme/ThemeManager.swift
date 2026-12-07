@@ -77,8 +77,8 @@ struct PaletteColorSpec: Equatable {
                 viewBackground: Color(nsColor: .underPageBackgroundColor),
                 cardBackground: Color(nsColor: .controlBackgroundColor),
                 headerTint: .clear,
-                primaryText: .primary,
-                secondaryText: .secondary
+                primaryText: isDark ? Color(white: 0.96) : Color(white: 0.10),
+                secondaryText: isDark ? Color(white: 0.68) : Color(white: 0.40)
             )
 
         case .gruvbox:
