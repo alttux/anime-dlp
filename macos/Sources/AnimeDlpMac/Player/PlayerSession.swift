@@ -31,6 +31,7 @@ final class PlayerSession: ObservableObject {
 
     weak var appState: AppState?
     weak var playerViewRef: AVPlayerView?
+    weak var skipButtonViewRef: NSView?
 
     private var pythonSessionId: Int?
     private var loadToken: Int = 0
@@ -486,7 +487,29 @@ final class PlayerSession: ObservableObject {
 
     func skipOpeningOrEnding() {
         guard let skipEnd = activeSkipEnd else { return }
+        activeSkipEnd = nil
         seek(to: skipEnd)
+    }
+
+    func injectSkipSegmentForTesting(start: Int, end: Int) {
+        guard let res = resolved else { return }
+        resolved = ResolvedEpisodeDTO(
+            episode: res.episode,
+            qualities: res.qualities,
+            pickedQuality: res.pickedQuality,
+            streamUrl: res.streamUrl,
+            hlsUrl: res.hlsUrl,
+            supportsMp4: res.supportsMp4,
+            streamUrls: res.streamUrls,
+            hlsUrls: res.hlsUrls,
+            skipSegments: [[start, end]],
+            savedPosition: res.savedPosition,
+            previousEpisode: res.previousEpisode,
+            nextEpisode: res.nextEpisode
+        )
+        if currentPosition >= Double(start) && currentPosition < Double(end - 2) {
+            activeSkipEnd = Double(end)
+        }
     }
 
     func goPreviousEpisode() {
@@ -526,13 +549,14 @@ final class PlayerSession: ObservableObject {
             duration = itemDur
         }
 
-        // Check OP/ED skip segments
+        // Check OP/ED skip segments against currentPosition (so seeking past OP hides button immediately)
+        let posForSkip = currentPosition
         if let segments = resolved?.skipSegments {
             var matchedEnd: Double?
             for seg in segments where seg.count == 2 {
                 let start = Double(seg[0])
                 let end = Double(seg[1])
-                if secs >= start && secs < end - 2.0 {
+                if posForSkip >= start && posForSkip < end - 2.0 {
                     matchedEnd = end
                     break
                 }

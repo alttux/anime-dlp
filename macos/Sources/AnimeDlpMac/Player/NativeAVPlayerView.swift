@@ -2,39 +2,6 @@ import AppKit
 import AVKit
 import SwiftUI
 
-final class PassthroughHostingView<Content: View>: NSHostingView<Content> {
-    weak var session: PlayerSession?
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        guard !isHidden, bounds.contains(point), let session else { return nil }
-        let yFromTop = isFlipped ? point.y : (bounds.height - point.y)
-
-        // 1. Error retry card in center
-        if session.errorMessage != nil {
-            if abs(point.x - bounds.midX) < 250 && abs(yFromTop - bounds.midY) < 130 {
-                return super.hitTest(point)
-            }
-        }
-
-        // 2. Top Liquid Glass episode/quality pill
-        if yFromTop >= 0 && yFromTop <= 68 && abs(point.x - bounds.midX) < 340 {
-            return super.hitTest(point)
-        }
-
-        // 3. Bottom-right "Пропустить заставку" button
-        if session.activeSkipEnd != nil {
-            if point.x >= bounds.width - 280
-                && yFromTop >= bounds.height - 156
-                && yFromTop <= bounds.height - 82 {
-                return super.hitTest(point)
-            }
-        }
-
-        // Pass all other mouse events straight through to sibling AVPlayerView & its native controls!
-        return nil
-    }
-}
-
 final class InteractiveAVPlayerView: AVPlayerView {
     weak var session: PlayerSession?
 
@@ -51,15 +18,22 @@ final class InteractiveAVPlayerView: AVPlayerView {
     }
 }
 
-/// Plain NSView container keeping AVPlayerView's internal subview hierarchy 100% untouched
-/// while overlaying PassthroughHostingView as a sibling above it via manual frame layout.
+/// Container NSView keeping AVPlayerView's internal subview hierarchy 100% untouched
+/// while positioning compact, native NSHostingViews strictly over their own bounds
+/// (centered status/error card + bottom-right "Пропустить заставку" button).
 final class PlayerContainerNSView: NSView {
     let playerView: InteractiveAVPlayerView
-    let overlayHostingView: NSView
+    let statusHostingView: NSView
+    let skipHostingView: NSView
 
-    init(playerView: InteractiveAVPlayerView, overlayHostingView: NSView) {
+    init(
+        playerView: InteractiveAVPlayerView,
+        statusHostingView: NSView,
+        skipHostingView: NSView
+    ) {
         self.playerView = playerView
-        self.overlayHostingView = overlayHostingView
+        self.statusHostingView = statusHostingView
+        self.skipHostingView = skipHostingView
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
@@ -68,9 +42,11 @@ final class PlayerContainerNSView: NSView {
         playerView.autoresizingMask = [.width, .height]
         addSubview(playerView)
 
-        overlayHostingView.translatesAutoresizingMaskIntoConstraints = true
-        overlayHostingView.autoresizingMask = [.width, .height]
-        addSubview(overlayHostingView, positioned: .above, relativeTo: playerView)
+        statusHostingView.translatesAutoresizingMaskIntoConstraints = true
+        addSubview(statusHostingView, positioned: .above, relativeTo: playerView)
+
+        skipHostingView.translatesAutoresizingMaskIntoConstraints = true
+        addSubview(skipHostingView, positioned: .above, relativeTo: statusHostingView)
     }
 
     @available(*, unavailable)
@@ -80,11 +56,45 @@ final class PlayerContainerNSView: NSView {
 
     override func layout() {
         super.layout()
-        if playerView.frame != bounds {
+        if playerView.superview === self && playerView.frame != bounds {
             playerView.frame = bounds
         }
-        if overlayHostingView.frame != bounds {
-            overlayHostingView.frame = bounds
+        layoutStatusOverlay(in: self)
+        if skipHostingView.superview === self {
+            Self.layoutSkipOverlay(skipHostingView, in: self)
+        }
+    }
+
+    func layoutStatusOverlay(in parent: NSView) {
+        guard !statusHostingView.isHidden else { return }
+        let size = statusHostingView.fittingSize
+        let w = max(size.width, 180)
+        let h = max(size.height, 90)
+        let rect = NSRect(
+            x: round((parent.bounds.width - w) / 2.0),
+            y: round((parent.bounds.height - h) / 2.0),
+            width: ceil(w),
+            height: ceil(h)
+        )
+        if statusHostingView.frame != rect {
+            statusHostingView.frame = rect
+        }
+    }
+
+    static func layoutSkipOverlay(_ skipView: NSView, in parent: NSView) {
+        let size = skipView.fittingSize
+        let w = max(ceil(size.width), 220)
+        let h = max(ceil(size.height), 44)
+        // parent is standard unflipped NSView (y=0 at bottom); y=96 places pill cleanly above AVPlayerView floating bar
+        let yPos: CGFloat = parent.isFlipped ? max(0, parent.bounds.height - h - 96) : 96
+        let rect = NSRect(
+            x: max(16, parent.bounds.width - w - 24),
+            y: yPos,
+            width: w,
+            height: h
+        )
+        if skipView.frame != rect {
+            skipView.frame = rect
         }
     }
 }
@@ -111,19 +121,25 @@ struct NativeAVPlayerView: NSViewRepresentable {
         playerView.delegate = context.coordinator
         playerView.actionPopUpButtonMenu = session.buildActionMenu()
 
-        let overlayRoot = PlayerOverlayView(session: session)
-            .environmentObject(appState)
+        let statusRoot = PlayerStatusCardView(session: session)
             .environmentObject(themeManager)
-        let hostingView = PassthroughHostingView(rootView: overlayRoot)
-        hostingView.sizingOptions = []
-        hostingView.session = session
+        let statusView = NSHostingView(rootView: statusRoot)
+        statusView.sizingOptions = [.intrinsicContentSize]
+
+        let skipRoot = SkipOpeningButtonView(session: session)
+            .environmentObject(themeManager)
+        let skipView = NSHostingView(rootView: skipRoot)
+        skipView.sizingOptions = [.intrinsicContentSize]
 
         let container = PlayerContainerNSView(
             playerView: playerView,
-            overlayHostingView: hostingView
+            statusHostingView: statusView,
+            skipHostingView: skipView
         )
 
+        context.coordinator.containerView = container
         session.playerViewRef = playerView
+        session.skipButtonViewRef = skipView
         context.coordinator.observeWindowFullscreen(for: playerView)
         return container
     }
@@ -134,10 +150,24 @@ struct NativeAVPlayerView: NSViewRepresentable {
         if playerView.player !== session.player {
             playerView.player = session.player
         }
-        nsView.overlayHostingView.isHidden = !appState.isOnPlayerPage
+
+        let showOverlays = appState.isOnPlayerPage || session.isWindowFullscreen
+        let shouldShowStatus = showOverlays && (session.isLoading || session.errorMessage != nil)
+        let shouldShowSkip = showOverlays && (session.activeSkipEnd != nil)
+
+        nsView.statusHostingView.isHidden = !shouldShowStatus
+        nsView.skipHostingView.isHidden = !shouldShowSkip
+
         playerView.actionPopUpButtonMenu = session.buildActionMenu()
         session.playerViewRef = playerView
-        nsView.needsLayout = true
+        session.skipButtonViewRef = nsView.skipHostingView
+
+        if let skipParent = nsView.skipHostingView.superview, skipParent !== nsView {
+            PlayerContainerNSView.layoutSkipOverlay(nsView.skipHostingView, in: skipParent)
+        } else {
+            nsView.needsLayout = true
+            nsView.layoutSubtreeIfNeeded()
+        }
     }
 
     func sizeThatFits(
@@ -155,9 +185,11 @@ struct NativeAVPlayerView: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, AVPlayerViewPictureInPictureDelegate, AVPlayerViewDelegate {
         let session: PlayerSession
+        weak var containerView: PlayerContainerNSView?
         private var isRestoringUI = false
         private var enterFSObserver: NSObjectProtocol?
         private var exitFSObserver: NSObjectProtocol?
+        private var fsFrameObserver: NSObjectProtocol?
 
         init(session: PlayerSession) {
             self.session = session
@@ -166,6 +198,7 @@ struct NativeAVPlayerView: NSViewRepresentable {
         deinit {
             if let enterFSObserver { NotificationCenter.default.removeObserver(enterFSObserver) }
             if let exitFSObserver { NotificationCenter.default.removeObserver(exitFSObserver) }
+            if let fsFrameObserver { NotificationCenter.default.removeObserver(fsFrameObserver) }
         }
 
         func observeWindowFullscreen(for view: NSView) {
@@ -226,7 +259,7 @@ struct NativeAVPlayerView: NSViewRepresentable {
             }
         }
 
-        // MARK: - AVPlayerViewDelegate
+        // MARK: - AVPlayerViewDelegate (re-parents skip button if AVPlayerView uses its own fullscreen window)
 
         nonisolated func playerViewWillEnterFullScreen(_ playerView: AVPlayerView) {
             Task { @MainActor in
@@ -234,9 +267,31 @@ struct NativeAVPlayerView: NSViewRepresentable {
             }
         }
 
+        nonisolated func playerViewDidEnterFullScreen(_ playerView: AVPlayerView) {
+            Task { @MainActor in
+                self.session.isWindowFullscreen = true
+                guard let container = self.containerView,
+                      let fsSuper = playerView.superview,
+                      fsSuper !== container else { return }
+                let skipView = container.skipHostingView
+                skipView.removeFromSuperview()
+                fsSuper.addSubview(skipView, positioned: .above, relativeTo: playerView)
+                skipView.autoresizingMask = [.minXMargin, .maxYMargin]
+                PlayerContainerNSView.layoutSkipOverlay(skipView, in: fsSuper)
+            }
+        }
+
         nonisolated func playerViewDidExitFullScreen(_ playerView: AVPlayerView) {
             Task { @MainActor in
                 self.session.isWindowFullscreen = false
+                guard let container = self.containerView else { return }
+                let skipView = container.skipHostingView
+                if skipView.superview !== container {
+                    skipView.removeFromSuperview()
+                    skipView.autoresizingMask = []
+                    container.addSubview(skipView, positioned: .above, relativeTo: container.statusHostingView)
+                    container.needsLayout = true
+                }
             }
         }
     }

@@ -220,9 +220,61 @@ enum E2EVerifier {
             "Горячая клавиша ← (назад -10с): позиция перемотана назад на \(String(format: "%.1f", posAfterBackward))s"
         )
 
-        // Seek to 35s so resume position (>10s) is saved to watch_history
-        playerSession.seek(to: 35.0)
-        try await Task.sleep(nanoseconds: 900_000_000)
+        // Test "Пропустить заставку" button visibility, hit-testing, and real mouse click!
+        playerSession.seek(to: 15.0)
+        try await Task.sleep(nanoseconds: 600_000_000)
+        playerSession.injectSkipSegmentForTesting(start: 10, end: 90)
+        try await Task.sleep(nanoseconds: 400_000_000)
+
+        guard let skipView = playerSession.skipButtonViewRef,
+              let playerWindow = skipView.window else {
+            throw E2EError(message: "Кнопка «Пропустить заставку» не прикреплена к окну")
+        }
+        try assertTrue(
+            !skipView.isHidden && playerSession.activeSkipEnd == 90.0,
+            "Кнопка «Пропустить заставку» отображается на таймкоде опенинга"
+        )
+        let centerInWindow = skipView.convert(
+            NSPoint(x: skipView.bounds.midX, y: skipView.bounds.midY),
+            to: nil
+        )
+        let hitView = playerWindow.contentView?.superview?.hitTest(centerInWindow)
+        let hitsSkipButton = (hitView != nil) && (hitView === skipView || hitView?.isDescendant(of: skipView) == true)
+        try assertTrue(
+            hitsSkipButton,
+            "Hit-test мыши точно попадает в кнопку «Пропустить заставку» (frame=\(Int(skipView.frame.origin.x)),\(Int(skipView.frame.origin.y)) \(Int(skipView.frame.width))x\(Int(skipView.frame.height)))"
+        )
+
+        if let downEv = NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: centerInWindow,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: playerWindow.windowNumber,
+            context: nil,
+            eventNumber: 1,
+            clickCount: 1,
+            pressure: 1.0
+        ), let upEv = NSEvent.mouseEvent(
+            with: .leftMouseUp,
+            location: centerInWindow,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime + 0.05,
+            windowNumber: playerWindow.windowNumber,
+            context: nil,
+            eventNumber: 1,
+            clickCount: 1,
+            pressure: 0.0
+        ) {
+            playerWindow.sendEvent(downEv)
+            try await Task.sleep(nanoseconds: 80_000_000)
+            playerWindow.sendEvent(upEv)
+        }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        try assertTrue(
+            playerSession.currentPosition >= 88.0 && playerSession.activeSkipEnd == nil,
+            "Клик мышью по кнопке «Пропустить заставку» перемотал заставку на \(String(format: "%.1f", playerSession.currentPosition))s и скрыл кнопку"
+        )
 
         // Test Quality switching if >1 quality available
         if let altQuality = playerSession.availableQualities.first(where: { $0 != playerSession.activeQuality }) {
