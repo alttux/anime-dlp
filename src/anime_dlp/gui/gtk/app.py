@@ -124,7 +124,7 @@ def _setup_icon_theme() -> None:
 
 def _on_shutdown(_app):
     episodes.cancel_all()
-    # Плеер импортируется лениво (нужен GStreamer) — останавливаем, только
+    # Плеер импортируется лениво (нужна libmpv) — останавливаем, только
     # если его вообще открывали: заодно он сохранит позицию просмотра.
     player_page = sys.modules.get("anime_dlp.gui.gtk.player_page")
     if player_page is not None:

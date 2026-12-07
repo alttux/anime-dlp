@@ -383,8 +383,7 @@ class DetailsPage(Adw.NavigationPage):
         try:
             from anime_dlp.gui.gtk.player_page import PlayerPage, player_unavailable_reason
         except (ImportError, ValueError) as exc:
-            # ValueError — gi.require_version: нет typelib GStreamer.
-            self.window.show_toast(f"Плеер недоступен: не установлен GStreamer ({exc})")
+            self.window.show_toast(f"Плеер недоступен: {exc}")
             return
         reason = player_unavailable_reason()
         if reason:

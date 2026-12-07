@@ -1,37 +1,48 @@
-"""Онлайн-плеер (только GTK): воспроизведение видео Kodik через GStreamer.
+"""Онлайн-плеер (только GTK): воспроизведение видео Kodik через libmpv.
 
-Конвейер: playbin → gtk4paintablesink → Gtk.Picture. Стриминг идёт через прямой
-MP4 по HTTP Range (с фолбэком на HLS-манифест): у HLS-потоков Kodik на стыках
-6-секундных сегментов сбиваются continuity counter в MPEG-TS, из-за чего
-tsdemux в GStreamer сбрасывает данные и видео «сыплется» и заикается. Прямой
-MP4 играет плавно и без артефактов.
+Конвейер: libmpv (FFmpeg + аппаратное декодирование + кэш демуксера в памяти)
+→ OpenGL Render API в Gtk.GLArea (zero-copy на GPU). При ANIME_DLP_PLAYER_GL=0
+или отсутствии OpenGL-контекста автоматически используется программный рендер
+libmpv (MPV_RENDER_API_TYPE_SW) в Gtk.Picture.
 
 Как гарантируется, что играет именно выбранная серия:
   * каждая загрузка (смена серии, качества, повтор после ошибки) получает
     новый self._token; ответы фоновых запросов ссылки с чужим токеном
     отбрасываются — быстрые «следующая, следующая» не перепутают серии;
   * ссылки кэшируются строго по номеру серии (core/playback.py);
-  * при остановке конвейера очередь сообщений шины сбрасывается, чтобы
-    EOS/ошибка/async-done прошлой серии не применились к новой.
+  * события libmpv сверяются с текущим playlist_entry_id и фазой загрузки,
+    чтобы EOS/ошибка прошлой серии не применились к новой.
 
-Фазы загрузки: resolving (ждём ссылку) → prerolling (playbin в PAUSED,
-буферизует начало) → seeking (переход к сохранённой позиции, если есть) →
-ready. В PLAYING переводим только в ready, поэтому при продолжении
-просмотра не мелькают первые кадры серии.
+Фазы загрузки: resolving (ждём ссылку) → prerolling (libmpv загружает поток
+в паузе с нужной стартовой позицией) → ready. В воспроизведение переводим
+только в ready, поэтому при продолжении просмотра не мелькают первые кадры.
 """
 
+import ctypes
 import os
 import threading
 
-import gi
+from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
-gi.require_version("Gst", "1.0")
-
-from gi.repository import Adw, Gdk, GLib, Gst, Gtk, Pango  # noqa: E402
-
-from anime_dlp.core import watch_history  # noqa: E402
-from anime_dlp.core.playback import DEFAULT_QUALITY, EpisodeSource, PlaybackSource, episode_range  # noqa: E402
-from anime_dlp.gui.formatting import format_time  # noqa: E402
+from anime_dlp.config import HEADERS
+from anime_dlp.core import watch_history
+from anime_dlp.core.playback import DEFAULT_QUALITY, EpisodeSource, PlaybackSource, episode_range
+from anime_dlp.gui.formatting import format_time
+from anime_dlp.gui.gtk.mpv_backend import (
+    MPV_END_FILE_REASON_ERROR,
+    MPV_EVENT_END_FILE,
+    MPV_EVENT_FILE_LOADED,
+    MPV_EVENT_LOG_MESSAGE,
+    MPV_EVENT_PLAYBACK_RESTART,
+    MPV_EVENT_PROPERTY_CHANGE,
+    MPV_EVENT_START_FILE,
+    MPV_FORMAT_DOUBLE,
+    MPV_FORMAT_FLAG,
+    MPV_LOG_LEVEL_ERROR,
+    MpvError,
+    MpvPlayer,
+    unavailable_reason as _mpv_unavailable_reason,
+)
 
 _SEEK_STEP = 10
 _VOLUME_STEP = 0.05
@@ -48,41 +59,13 @@ _active_players: set["PlayerPage"] = set()
 
 def player_unavailable_reason() -> str | None:
     """None, если плеер можно открыть; иначе текст для тоста."""
-    if not Gst.is_initialized():
-        Gst.init(None)
-    missing = [
-        name
-        for name in ("playbin", "gtk4paintablesink", "hlsdemux")
-        if Gst.ElementFactory.find(name) is None
-    ]
-    if missing:
-        return (
-            "Для просмотра не хватает модулей GStreamer: "
-            + ", ".join(missing)
-            + ". Установите gst-plugins-good/bad и gst-plugin-gtk4."
-        )
-    return None
+    return _mpv_unavailable_reason()
 
 
 def stop_all() -> None:
     """Останавливает все плееры при выходе (сохраняет позиции просмотра)."""
     for player in list(_active_players):
         player.shutdown()
-
-
-def _make_video_sink() -> tuple[Gst.Element, Gdk.Paintable]:
-    gtk_sink = Gst.ElementFactory.make("gtk4paintablesink", None)
-    paintable = gtk_sink.get_property("paintable")
-    # С GL-контекстом кадры не копируются через CPU; glsinkbin нужен, чтобы
-    # декодер мог отдавать GL-память. ANIME_DLP_PLAYER_GL=0 — аварийный
-    # выключатель на случай проблемных драйверов.
-    use_gl = os.environ.get("ANIME_DLP_PLAYER_GL", "1") != "0"
-    if use_gl and paintable.get_property("gl-context") is not None:
-        sink = Gst.ElementFactory.make("glsinkbin", None)
-        if sink is not None:
-            sink.set_property("sink", gtk_sink)
-            return sink, paintable
-    return gtk_sink, paintable
 
 
 class PlayerPage(Adw.NavigationPage):
@@ -104,7 +87,16 @@ class PlayerPage(Adw.NavigationPage):
         self._phase = "idle"
         self._want_playing = True
         self._buffering = False
+        self._seeking = False
         self._pending_seek: float | None = None
+        self._pending_seek_from_history = False
+        self._user_seek_during_preroll: float | None = None
+        self._pending_load: tuple[str, float | None] | None = None
+        self._active_entry_id: int | None = None
+        self._hls_retries = 0
+        self._tried_direct_fallback = False
+        self._retry_load_timeout = 0
+        self._last_mpv_error: str = ""
         self._duration = 0.0
         self._position = 0.0
         self._last_saved_at = 0.0
@@ -117,8 +109,19 @@ class PlayerPage(Adw.NavigationPage):
         self._syncing_quality = False
         self._closed = False
 
+        self._use_gl = os.environ.get("ANIME_DLP_PLAYER_GL", "1") != "0"
+        self._render_ready = False
+        self._fbo_width = 0
+        self._fbo_height = 0
+        self._wakeup_scheduled = False
+        self._render_scheduled = False
+        self._sw_buf: ctypes.Array | None = None
+        self._sw_buf_size = (0, 0)
+        self.gl_area: Gtk.GLArea | None = None
+        self.picture: Gtk.Picture | None = None
+
         self._build_ui()
-        self._build_pipeline()
+        self._build_player()
 
         self._tick_id = GLib.timeout_add(_TICK_MS, self._on_tick)
         self._popped_handler = window.nav_view.connect("popped", self._on_popped)
@@ -135,13 +138,23 @@ class PlayerPage(Adw.NavigationPage):
         self.toolbar_view = Adw.ToolbarView()
         self.toolbar_view.add_top_bar(header)
 
-        self.picture = Gtk.Picture(
-            content_fit=Gtk.ContentFit.CONTAIN,
-            hexpand=True,
-            vexpand=True,
-            css_classes=["player-video"],
-        )
-        self.overlay = Gtk.Overlay(child=self.picture, css_classes=["player-video"])
+        if self._use_gl:
+            self.gl_area = Gtk.GLArea(
+                hexpand=True,
+                vexpand=True,
+                css_classes=["player-video"],
+            )
+            self.gl_area.set_auto_render(False)
+            self.gl_area.connect("realize", self._on_gl_realize)
+            self.gl_area.connect("resize", self._on_gl_resize)
+            self.gl_area.connect("render", self._on_gl_render)
+            self.gl_area.connect("unrealize", self._on_gl_unrealize)
+            video_widget: Gtk.Widget = self.gl_area
+        else:
+            self.picture = self._make_sw_picture()
+            video_widget = self.picture
+
+        self.overlay = Gtk.Overlay(child=video_widget, css_classes=["player-video"])
 
         # Загрузка / буферизация
         self.loading_label = Gtk.Label(css_classes=["player-osd-text"])
@@ -195,9 +208,7 @@ class PlayerPage(Adw.NavigationPage):
         self.controls_revealer.set_child(self._build_controls())
         self.overlay.add_overlay(self.controls_revealer)
 
-        click = Gtk.GestureClick()
-        click.connect("pressed", self._on_video_pressed)
-        self.picture.add_controller(click)
+        self._attach_click_gesture(video_widget)
 
         motion = Gtk.EventControllerMotion()
         motion.connect("motion", self._on_motion)
@@ -212,6 +223,19 @@ class PlayerPage(Adw.NavigationPage):
 
         self.toolbar_view.set_content(self.overlay)
         self.set_child(self.toolbar_view)
+
+    def _make_sw_picture(self) -> Gtk.Picture:
+        return Gtk.Picture(
+            content_fit=Gtk.ContentFit.CONTAIN,
+            hexpand=True,
+            vexpand=True,
+            css_classes=["player-video"],
+        )
+
+    def _attach_click_gesture(self, widget: Gtk.Widget) -> None:
+        click = Gtk.GestureClick()
+        click.connect("pressed", self._on_video_pressed)
+        widget.add_controller(click)
 
     def _icon_button(self, icon: str, tooltip: str, callback) -> Gtk.Button:
         button = Gtk.Button(icon_name=icon, tooltip_text=tooltip, css_classes=["flat", "circular"])
@@ -301,24 +325,159 @@ class PlayerPage(Adw.NavigationPage):
         controls.add_controller(pointer)
         return controls
 
-    # ------------------------------------------------------------ pipeline
+    # -------------------------------------------------------------- libmpv
 
-    def _build_pipeline(self):
-        self.playbin = Gst.ElementFactory.make("playbin", None)
-        sink, paintable = _make_video_sink()
-        self.picture.set_paintable(paintable)
-        self.playbin.set_property("video-sink", sink)
+    def _build_player(self):
+        self.mpv = MpvPlayer(
+            options={
+                "referrer": HEADERS["Referer"],
+                "user-agent": HEADERS["User-Agent"],
+            }
+        )
+        self.mpv.request_log_messages("error")
+        self.mpv.observe_property("duration", MPV_FORMAT_DOUBLE)
+        self.mpv.observe_property("paused-for-cache", MPV_FORMAT_FLAG)
+        self.mpv.observe_property("eof-reached", MPV_FORMAT_FLAG)
+        self.mpv.set_wakeup_callback(self._on_mpv_wakeup)
         self._apply_volume()
-        self.bus = self.playbin.get_bus()
-        self.bus.add_signal_watch()
-        self._bus_handler = self.bus.connect("message", self._on_bus_message)
 
-    def _stop_pipeline(self):
-        self.playbin.set_state(Gst.State.NULL)
-        # Сообщения прошлой серии, ещё не разобранные главным циклом, —
-        # выбрасываем, чтобы они не применились к новой.
-        self.bus.set_flushing(True)
-        self.bus.set_flushing(False)
+        if not self._use_gl:
+            self.mpv.init_sw_render(self._on_mpv_render_update)
+            self._render_ready = True
+
+    def _on_gl_realize(self, area: Gtk.GLArea):
+        if self._closed:
+            return
+        area.make_current()
+        err = area.get_error()
+        if err is not None:
+            print(f"[player] Gtk.GLArea error ({err}), falling back to software render")
+            self._fallback_to_sw_render()
+            return
+        try:
+            self.mpv.init_opengl_render(self._on_mpv_render_update, gdk_display=area.get_display())
+        except MpvError as exc:
+            print(f"[player] OpenGL render init failed ({exc}), falling back to software render")
+            self._fallback_to_sw_render()
+            return
+
+        self._render_ready = True
+        scale = area.get_scale_factor() or 1
+        self._fbo_width = max(1, area.get_width() * scale)
+        self._fbo_height = max(1, area.get_height() * scale)
+
+        if self._pending_load is not None:
+            url, start_at = self._pending_load
+            self._pending_load = None
+            self._start_mpv_load(url, start_at)
+
+    def _fallback_to_sw_render(self):
+        self._use_gl = False
+        self.gl_area = None
+        self.picture = self._make_sw_picture()
+        self._attach_click_gesture(self.picture)
+        self.overlay.set_child(self.picture)
+        try:
+            self.mpv.init_sw_render(self._on_mpv_render_update)
+        except MpvError as exc:
+            self._show_error(f"Не удалось инициализировать рендер видео: {exc}")
+            return
+        self._render_ready = True
+        if self._pending_load is not None:
+            url, start_at = self._pending_load
+            self._pending_load = None
+            self._start_mpv_load(url, start_at)
+
+    def _on_gl_resize(self, _area: Gtk.GLArea, width: int, height: int):
+        self._fbo_width = max(1, width)
+        self._fbo_height = max(1, height)
+
+    def _on_gl_render(self, area: Gtk.GLArea, _context: Gdk.GLContext) -> bool:
+        if self._closed or not self._render_ready:
+            return False
+        w = self._fbo_width
+        h = self._fbo_height
+        if w <= 0 or h <= 0:
+            scale = area.get_scale_factor() or 1
+            w = max(1, area.get_width() * scale)
+            h = max(1, area.get_height() * scale)
+        self.mpv.render_opengl(w, h)
+        return True
+
+    def _on_gl_unrealize(self, area: Gtk.GLArea):
+        area.make_current()
+        self.mpv.free_render_context()
+        self._render_ready = False
+
+    def _on_mpv_render_update(self):
+        # Вызывается из внутреннего потока libmpv: только ставим задачу в цикл GTK.
+        if self._closed or self._render_scheduled:
+            return
+        self._render_scheduled = True
+        GLib.idle_add(self._flush_render_update)
+
+    def _flush_render_update(self):
+        self._render_scheduled = False
+        if self._closed or not self._render_ready:
+            return GLib.SOURCE_REMOVE
+        if self._use_gl:
+            if self.gl_area is not None and self.gl_area.get_realized():
+                self.gl_area.queue_render()
+        else:
+            self._render_sw_frame()
+        return GLib.SOURCE_REMOVE
+
+    def _render_sw_frame(self):
+        if self.picture is None:
+            return
+        # Если виджет ещё не прошёл раскладку (width == 0), всё равно обязаны
+        # вызвать render_sw(), иначе libmpv заблокирует вывод видео в ожидании
+        # потребления первого кадра.
+        w = self.picture.get_width()
+        h = self.picture.get_height()
+        if w <= 1 or h <= 1:
+            w, h = 640, 360
+        # Выравниваем stride по 64 байтам для быстрого SIMD-копирования в libmpv.
+        stride = ((w * 4) + 63) & ~63
+        if self._sw_buf is None or self._sw_buf_size != (stride, h):
+            self._sw_buf = (ctypes.c_ubyte * (stride * h))()
+            self._sw_buf_size = (stride, h)
+        self.mpv.render_sw(w, h, self._sw_buf, stride)
+        texture = Gdk.MemoryTexture.new(
+            w,
+            h,
+            Gdk.MemoryFormat.B8G8R8X8,
+            GLib.Bytes.new(bytes(self._sw_buf)),
+            stride,
+        )
+        self.picture.set_paintable(texture)
+
+    def _on_mpv_wakeup(self):
+        if self._closed or self._wakeup_scheduled:
+            return
+        self._wakeup_scheduled = True
+        GLib.idle_add(self._drain_mpv_events)
+
+    def _drain_mpv_events(self):
+        self._wakeup_scheduled = False
+        if self._closed:
+            return GLib.SOURCE_REMOVE
+        for ev_id, payload in self.mpv.poll_events():
+            if self._closed:
+                break
+            self._handle_mpv_event(ev_id, payload)
+        return GLib.SOURCE_REMOVE
+
+    def _stop_playback(self):
+        if self._retry_load_timeout:
+            GLib.source_remove(self._retry_load_timeout)
+            self._retry_load_timeout = 0
+        self._pending_load = None
+        self._active_entry_id = None
+        self._seeking = False
+        self._last_mpv_error = ""
+        self.mpv.set_property_flag("pause", True)
+        self.mpv.command("stop", async_call=True)
 
     def shutdown(self):
         """Окончательная остановка: страница закрыта или приложение выходит."""
@@ -328,13 +487,23 @@ class PlayerPage(Adw.NavigationPage):
         self._closed = True
         self._token += 1
         _active_players.discard(self)
-        for source_id in (self._tick_id, self._scrub_timeout, self._hide_timeout, self._single_click_timeout):
+        for source_id in (
+            self._tick_id,
+            self._scrub_timeout,
+            self._hide_timeout,
+            self._single_click_timeout,
+            self._retry_load_timeout,
+        ):
             if source_id:
                 GLib.source_remove(source_id)
         self._tick_id = self._scrub_timeout = self._hide_timeout = self._single_click_timeout = 0
-        self.playbin.set_state(Gst.State.NULL)
-        self.bus.disconnect(self._bus_handler)
-        self.bus.remove_signal_watch()
+        self._retry_load_timeout = 0
+
+        if self._use_gl and self.gl_area is not None and self.gl_area.get_realized():
+            self.gl_area.make_current()
+            self.mpv.free_render_context()
+        self.mpv.destroy()
+
         self.window.remove_controller(self._keys)
         self.window.nav_view.disconnect(self._popped_handler)
         self.window.disconnect(self._fullscreen_handler)
@@ -355,7 +524,7 @@ class PlayerPage(Adw.NavigationPage):
         self._save_progress()
         self._token += 1
         token = self._token
-        self._stop_pipeline()
+        self._stop_playback()
 
         self._episode = episode
         self._src = None
@@ -363,6 +532,8 @@ class PlayerPage(Adw.NavigationPage):
         self._want_playing = autoplay
         self._buffering = False
         self._pending_seek = start_at
+        self._pending_seek_from_history = start_at is None
+        self._user_seek_during_preroll = None
         self._duration = 0.0
         self._position = start_at or 0.0
         self._scrub_value = None
@@ -400,15 +571,38 @@ class PlayerPage(Adw.NavigationPage):
         if self._pending_seek is None:
             saved = watch_history.get_position(self.shikimori_id, self._episode)
             self._pending_seek = saved or None
+            self._pending_seek_from_history = self._pending_seek is not None
         if self._pending_seek is not None and self._pending_seek < 1:
             self._pending_seek = None
+            self._pending_seek_from_history = False
 
-        self.playbin.set_property("uri", src.stream_url(self._quality))
+        # libmpv (FFmpeg) корректно декодирует HLS Kodik без артефактов на стыках
+        # сегментов, при этом HLS стартует и перематывается на порядок быстрее MP4.
+        # Если HLS-поток не откроется, _on_end_file повторит попытку и при
+        # необходимости переключится на прямой MP4.
+        self._hls_retries = 0
+        self._tried_direct_fallback = False
+        url = src.hls_url(self._quality)
         self._phase = "prerolling"
-        self.playbin.set_state(Gst.State.PAUSED)
+        if self._render_ready:
+            self._start_mpv_load(url, self._pending_seek)
+        else:
+            # Ждём realize Gtk.GLArea: render_context нужно создать до loadfile.
+            self._pending_load = (url, self._pending_seek)
+
         # Пока смотрим эту серию, ссылка на следующую уже будет готова.
         self.source.prefetch(self.source.next_episode(self._episode))
         return GLib.SOURCE_REMOVE
+
+    def _start_mpv_load(self, url: str, start_at: float | None):
+        self._last_mpv_error = ""
+        self._seeking = False
+        self.mpv.set_property_flag("pause", True)
+        if start_at and start_at >= 1:
+            self.mpv.set_property_string("start", f"{start_at:.3f}")
+        else:
+            self.mpv.set_property_string("start", "none")
+        self.mpv.command("loadfile", url, "replace", async_call=True)
 
     def _on_resolve_failed(self, token: int, message: str):
         if token != self._token or self._closed:
@@ -420,69 +614,121 @@ class PlayerPage(Adw.NavigationPage):
         self.source.invalidate(self._episode)
         self._load(self._episode, start_at=self._position or None)
 
-    # ---------------------------------------------------------------- bus
+    # ------------------------------------------------------------ события
 
-    def _on_bus_message(self, _bus, message: Gst.Message):
-        if self._closed:
+    def _handle_mpv_event(self, ev_id: int, payload: dict):
+        if ev_id == MPV_EVENT_START_FILE:
+            self._active_entry_id = payload.get("playlist_entry_id")
+        elif ev_id == MPV_EVENT_FILE_LOADED:
+            self._on_file_loaded()
+        elif ev_id == MPV_EVENT_PLAYBACK_RESTART:
+            self._seeking = False
+            if self._phase == "ready" and not self._buffering:
+                self._hide_loading()
+        elif ev_id == MPV_EVENT_END_FILE:
+            self._on_end_file(payload)
+        elif ev_id == MPV_EVENT_PROPERTY_CHANGE:
+            self._on_property_change(payload.get("name", ""), payload.get("value"))
+        elif ev_id == MPV_EVENT_LOG_MESSAGE:
+            prefix = payload.get("prefix", "")
+            text = payload.get("text", "")
+            if payload.get("log_level", 0) <= MPV_LOG_LEVEL_ERROR and text and prefix != "ffmpeg":
+                self._last_mpv_error = text
+                print(f"[player] mpv {payload.get('level', 'err')} ({prefix}): {text}")
+
+    def _on_file_loaded(self):
+        if self._phase != "prerolling":
             return
-        kind = message.type
-        if kind == Gst.MessageType.ASYNC_DONE:
-            self._on_async_done()
-        elif kind == Gst.MessageType.EOS:
-            self._on_eos()
-        elif kind == Gst.MessageType.ERROR:
-            error, debug = message.parse_error()
-            print(f"[player] GStreamer error: {error.message} ({debug})")
-            self._show_error(f"Ошибка воспроизведения: {error.message}")
-        elif kind == Gst.MessageType.BUFFERING:
-            self._on_buffering(message.parse_buffering())
-        elif kind == Gst.MessageType.DURATION_CHANGED:
-            self._query_duration()
+        self._update_duration(self.mpv.get_property_double("duration"))
+        target = self._pending_seek
+        from_history = self._pending_seek_from_history
+        user_seek = self._user_seek_during_preroll
+        self._pending_seek = None
+        self._pending_seek_from_history = False
+        self._user_seek_during_preroll = None
 
-    def _on_async_done(self):
-        if self._phase == "prerolling":
-            self._query_duration()
-            target = self._pending_seek
-            self._pending_seek = None
-            # Если серия почти досмотрена — начинаем сначала, а не с титров.
-            if target and (not self._duration or target < self._duration - 15):
-                self._phase = "seeking"
-                self._do_seek(target)
+        # Если серия почти досмотрена — начинаем сначала, а не с титров.
+        if user_seek is not None:
+            self._do_seek(user_seek)
+        elif from_history and target and self._duration and target >= self._duration - 15:
+            self._do_seek(0.0)
+
+        self._phase = "ready"
+        self._apply_wanted_state()
+
+    def _on_end_file(self, payload: dict):
+        reason = payload.get("reason")
+        entry_id = payload.get("playlist_entry_id")
+        if reason != MPV_END_FILE_REASON_ERROR:
+            return
+        if self._phase not in ("prerolling", "ready"):
+            return
+        if self._active_entry_id is not None and entry_id != self._active_entry_id:
+            return
+        if self._phase == "prerolling" and self._src is not None:
+            # CDN Kodik периодически рвёт TLS-рукопожатие на первом соединении —
+            # делаем один тихий повтор HLS, а затем пробуем прямой MP4.
+            if self._hls_retries < 1:
+                self._hls_retries += 1
+                token = self._token
+                retry_url = self._src.hls_url(self._quality)
+                self._schedule_retry_load(token, retry_url, self._pending_seek)
                 return
-            self._phase = "ready"
-            self._apply_wanted_state()
-        elif self._phase == "seeking":
-            self._phase = "ready"
-            self._apply_wanted_state()
-        elif self._phase == "ready" and not self._buffering:
-            self._hide_loading()
+            if not self._tried_direct_fallback and self._src.supports_mp4:
+                self._tried_direct_fallback = True
+                token = self._token
+                fallback_url = self._src.direct_url(self._quality)
+                self._schedule_retry_load(token, fallback_url, self._pending_seek)
+                return
+        err_code = payload.get("end_error", 0)
+        detail = self._last_mpv_error or self.mpv.error_string(err_code)
+        print(f"[player] libmpv playback error: {detail} (code={err_code})")
+        self._show_error(f"Ошибка воспроизведения: {detail}")
+
+    def _schedule_retry_load(self, token: int, url: str, start_at: float | None):
+        if self._retry_load_timeout:
+            GLib.source_remove(self._retry_load_timeout)
+
+        def _do_retry():
+            self._retry_load_timeout = 0
+            if token == self._token and not self._closed and self._phase == "prerolling":
+                self._start_mpv_load(url, start_at)
+            return GLib.SOURCE_REMOVE
+
+        self._retry_load_timeout = GLib.timeout_add(300, _do_retry)
+
+    def _on_property_change(self, name: str, value):
+        if name == "duration":
+            self._update_duration(value)
+        elif name == "paused-for-cache":
+            self._on_buffering(bool(value))
+        elif name == "eof-reached" and value is True:
+            self._on_eos()
 
     def _apply_wanted_state(self):
         self.scale.set_sensitive(True)
         self.quality_dropdown.set_sensitive(len(self._src.qualities) > 1 if self._src else False)
+        self.mpv.set_property_flag("pause", not self._want_playing)
+        self._update_play_button()
         if self._buffering:
             self._show_loading("Буферизация…")
             return
         self._hide_loading()
-        self.playbin.set_state(Gst.State.PLAYING if self._want_playing else Gst.State.PAUSED)
-        self._update_play_button()
         self._schedule_hide_controls()
 
-    def _on_buffering(self, percent: int):
+    def _on_buffering(self, is_buffering: bool):
         was_buffering = self._buffering
-        self._buffering = percent < 100
+        self._buffering = is_buffering
         if self._phase != "ready":
             return
         if self._buffering and not was_buffering:
-            self.playbin.set_state(Gst.State.PAUSED)
             self._show_loading("Буферизация…")
         elif not self._buffering and was_buffering:
             self._hide_loading()
-            if self._want_playing:
-                self.playbin.set_state(Gst.State.PLAYING)
+            self._schedule_hide_controls()
 
     def _on_eos(self):
-        if self._phase not in ("ready", "seeking"):
+        if self._phase != "ready":
             return
         watch_history.mark_watched(self.shikimori_id, self._episode, self.series_count)
         self._position = 0.0
@@ -493,7 +739,7 @@ class PlayerPage(Adw.NavigationPage):
             return
         self._phase = "ended"
         self._want_playing = False
-        self.playbin.set_state(Gst.State.PAUSED)
+        self.mpv.set_property_flag("pause", True)
         self._update_play_button()
         self._show_controls()
         self.window.show_toast("Это была последняя серия")
@@ -501,7 +747,7 @@ class PlayerPage(Adw.NavigationPage):
     def _show_error(self, text: str):
         self._phase = "error"
         self._token += 1
-        self.playbin.set_state(Gst.State.NULL)
+        self._stop_playback()
         self._hide_loading()
         self.error_label.set_label(text)
         self.error_box.set_visible(True)
@@ -510,33 +756,30 @@ class PlayerPage(Adw.NavigationPage):
 
     # -------------------------------------------------------- перемотка
 
-    def _query_duration(self):
-        ok, duration = self.playbin.query_duration(Gst.Format.TIME)
-        if ok and duration > 0:
-            seconds = duration / Gst.SECOND
-            if abs(seconds - self._duration) > 0.5:
-                self._duration = seconds
+    def _update_duration(self, duration: float | None):
+        if duration and duration > 0:
+            if abs(duration - self._duration) > 0.5:
+                self._duration = duration
                 self.scale.get_adjustment().configure(
-                    self.scale.get_value(), 0, seconds, _SEEK_STEP, 60, 0
+                    self.scale.get_value(), 0, duration, _SEEK_STEP, 60, 0
                 )
-                self.duration_label.set_label(format_time(seconds))
+                self.duration_label.set_label(format_time(duration))
 
     def _do_seek(self, seconds: float):
         if self._duration:
             seconds = min(seconds, max(0.0, self._duration - 1))
         seconds = max(0.0, seconds)
         self._position = seconds
-        self.playbin.seek_simple(
-            Gst.Format.TIME,
-            Gst.SeekFlags.FLUSH | Gst.SeekFlags.ACCURATE,
-            int(seconds * Gst.SECOND),
-        )
+        self._seeking = True
+        self.mpv.command("seek", f"{seconds:.3f}", "absolute", "exact", async_call=True)
 
     def _seek_to(self, seconds: float):
         if self._phase == "ended":
             self._phase = "ready"
         if self._phase == "prerolling":
             self._pending_seek = seconds
+            self._pending_seek_from_history = False
+            self._user_seek_during_preroll = seconds
             return
         if self._phase != "ready":
             return
@@ -549,16 +792,16 @@ class PlayerPage(Adw.NavigationPage):
         self._seek_to(self._current_position() + delta)
 
     def _current_position(self) -> float:
-        if self._phase in ("ready", "ended"):
-            ok, position = self.playbin.query_position(Gst.Format.TIME)
-            if ok and position >= 0:
-                return position / Gst.SECOND
+        if self._phase in ("ready", "ended") and not self._seeking:
+            pos = self.mpv.get_property_double("time-pos")
+            if pos is not None and pos >= 0:
+                return pos
         return self._position
 
     def _on_scale_change_value(self, _scale, _scroll, value):
         # change-value приходит только от пользователя (перетаскивание,
         # клик, колесо). Перематываем не на каждое движение, а когда
-        # ползунок остановился — каждая перемотка HLS — это сетевой запрос.
+        # ползунок остановился — каждая перемотка по сети требует запроса.
         if self._phase not in ("ready", "ended"):
             return True
         upper = self.scale.get_adjustment().get_upper()
@@ -588,7 +831,7 @@ class PlayerPage(Adw.NavigationPage):
     def _on_tick(self):
         if self._phase in ("ready", "ended") and self._scrub_value is None:
             if not self._duration:
-                self._query_duration()
+                self._update_duration(self.mpv.get_property_double("duration"))
             position = self._current_position()
             self._position = position
             self.scale.set_value(position)
@@ -621,13 +864,13 @@ class PlayerPage(Adw.NavigationPage):
         if self._phase == "ended":
             self._phase = "ready"
             self._want_playing = True
-            self._do_seek(0)
-            self.playbin.set_state(Gst.State.PLAYING)
+            self._do_seek(0.0)
+            self.mpv.set_property_flag("pause", False)
             self._update_play_button()
             return
         self._want_playing = not self._want_playing
-        if self._phase == "ready" and not self._buffering:
-            self.playbin.set_state(Gst.State.PLAYING if self._want_playing else Gst.State.PAUSED)
+        if self._phase == "ready":
+            self.mpv.set_property_flag("pause", not self._want_playing)
         if not self._want_playing:
             self._save_progress()
         self._update_play_button()
@@ -646,8 +889,8 @@ class PlayerPage(Adw.NavigationPage):
     def _apply_volume(self):
         volume = _prefs["volume"]
         # Кубическая шкала: громкость на слух меняется равномерно по ползунку.
-        self.playbin.set_property("volume", volume**3)
-        self.playbin.set_property("mute", _prefs["muted"])
+        self.mpv.set_property_double("volume", (volume**3) * 100.0)
+        self.mpv.set_property_flag("mute", _prefs["muted"])
         if _prefs["muted"] or volume == 0:
             icon = "audio-volume-muted-symbolic"
         elif volume < 0.34:
@@ -691,7 +934,7 @@ class PlayerPage(Adw.NavigationPage):
         if quality == self._quality:
             return
         self._quality = quality
-        # Та же серия, тот же момент — другой плейлист.
+        # Та же серия, тот же момент — другое качество.
         self._load(self._episode, start_at=self._current_position(), autoplay=self._want_playing)
 
     def _toggle_fullscreen(self):
