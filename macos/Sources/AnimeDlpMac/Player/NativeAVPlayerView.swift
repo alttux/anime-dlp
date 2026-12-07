@@ -30,14 +30,13 @@ final class PassthroughHostingView<Content: View>: NSHostingView<Content> {
             }
         }
 
-        // Pass all other mouse events straight through to AVPlayerView & its native controls!
+        // Pass all other mouse events straight through to sibling AVPlayerView & its native controls!
         return nil
     }
 }
 
 final class InteractiveAVPlayerView: AVPlayerView {
     weak var session: PlayerSession?
-    var overlayHostingView: NSView?
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -52,6 +51,44 @@ final class InteractiveAVPlayerView: AVPlayerView {
     }
 }
 
+/// Plain NSView container keeping AVPlayerView's internal subview hierarchy 100% untouched
+/// while overlaying PassthroughHostingView as a sibling above it via manual frame layout.
+final class PlayerContainerNSView: NSView {
+    let playerView: InteractiveAVPlayerView
+    let overlayHostingView: NSView
+
+    init(playerView: InteractiveAVPlayerView, overlayHostingView: NSView) {
+        self.playerView = playerView
+        self.overlayHostingView = overlayHostingView
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.cgColor
+
+        playerView.translatesAutoresizingMaskIntoConstraints = true
+        playerView.autoresizingMask = [.width, .height]
+        addSubview(playerView)
+
+        overlayHostingView.translatesAutoresizingMaskIntoConstraints = true
+        overlayHostingView.autoresizingMask = [.width, .height]
+        addSubview(overlayHostingView, positioned: .above, relativeTo: playerView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layout() {
+        super.layout()
+        if playerView.frame != bounds {
+            playerView.frame = bounds
+        }
+        if overlayHostingView.frame != bounds {
+            overlayHostingView.frame = bounds
+        }
+    }
+}
+
 struct NativeAVPlayerView: NSViewRepresentable {
     @ObservedObject var session: PlayerSession
     @EnvironmentObject var appState: AppState
@@ -61,8 +98,8 @@ struct NativeAVPlayerView: NSViewRepresentable {
         Coordinator(session: session)
     }
 
-    func makeNSView(context: Context) -> InteractiveAVPlayerView {
-        let playerView = InteractiveAVPlayerView()
+    func makeNSView(context: Context) -> PlayerContainerNSView {
+        let playerView = InteractiveAVPlayerView(frame: .zero)
         playerView.session = session
         playerView.player = session.player
         playerView.controlsStyle = .floating
@@ -78,31 +115,41 @@ struct NativeAVPlayerView: NSViewRepresentable {
             .environmentObject(appState)
             .environmentObject(themeManager)
         let hostingView = PassthroughHostingView(rootView: overlayRoot)
+        hostingView.sizingOptions = []
         hostingView.session = session
-        hostingView.translatesAutoresizingMaskIntoConstraints = false
-        hostingView.layer?.backgroundColor = .clear
-        playerView.addSubview(hostingView)
-        NSLayoutConstraint.activate([
-            hostingView.leadingAnchor.constraint(equalTo: playerView.leadingAnchor),
-            hostingView.trailingAnchor.constraint(equalTo: playerView.trailingAnchor),
-            hostingView.topAnchor.constraint(equalTo: playerView.topAnchor),
-            hostingView.bottomAnchor.constraint(equalTo: playerView.bottomAnchor),
-        ])
-        playerView.overlayHostingView = hostingView
+
+        let container = PlayerContainerNSView(
+            playerView: playerView,
+            overlayHostingView: hostingView
+        )
 
         session.playerViewRef = playerView
         context.coordinator.observeWindowFullscreen(for: playerView)
-        return playerView
+        return container
     }
 
-    func updateNSView(_ nsView: InteractiveAVPlayerView, context: Context) {
-        nsView.session = session
-        if nsView.player !== session.player {
-            nsView.player = session.player
+    func updateNSView(_ nsView: PlayerContainerNSView, context: Context) {
+        let playerView = nsView.playerView
+        playerView.session = session
+        if playerView.player !== session.player {
+            playerView.player = session.player
         }
-        nsView.overlayHostingView?.isHidden = !appState.isOnPlayerPage
-        nsView.actionPopUpButtonMenu = session.buildActionMenu()
-        session.playerViewRef = nsView
+        nsView.overlayHostingView.isHidden = !appState.isOnPlayerPage
+        playerView.actionPopUpButtonMenu = session.buildActionMenu()
+        session.playerViewRef = playerView
+        nsView.needsLayout = true
+    }
+
+    func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        nsView: PlayerContainerNSView,
+        context: Context
+    ) -> CGSize? {
+        guard let w = proposal.width, let h = proposal.height,
+              w.isFinite, h.isFinite else {
+            return nil
+        }
+        return CGSize(width: w, height: h)
     }
 
     @MainActor

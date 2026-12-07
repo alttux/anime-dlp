@@ -162,6 +162,12 @@ enum E2EVerifier {
             startedPlaying,
             "AVKit Плеер: реальное видео воспроизводится (pos=\(String(format: "%.2f", playerSession.currentPosition))s, dur=\(String(format: "%.1f", playerSession.duration))s, quality=\(playerSession.activeQuality)p)"
         )
+        let viewSize = playerSession.playerViewRef?.bounds.size ?? .zero
+        let videoRect = playerSession.playerViewRef?.videoBounds ?? .zero
+        try assertTrue(
+            viewSize.width >= 900 && viewSize.height >= 550 && videoRect.width >= 850,
+            "AVKit Плеер: видео растянуто на весь размер окна (view=\(Int(viewSize.width))x\(Int(viewSize.height)), videoBounds=\(Int(videoRect.width))x\(Int(videoRect.height)))"
+        )
         try assertTrue(
             AVPictureInPictureController.isPictureInPictureSupported() && (playerSession.playerViewRef?.allowsPictureInPicturePlayback == true),
             "AVKit Плеер: нативный Picture-in-Picture (PiP) и Fullscreen поддерживаются и активны на AVPlayerView"
