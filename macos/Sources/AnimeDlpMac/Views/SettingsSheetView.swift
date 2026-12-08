@@ -53,7 +53,7 @@ struct SettingsSheetView: View {
                                 }
                             }
                             .labelsHidden()
-                            .frame(width: 190)
+                            .fixedSize()
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
@@ -82,7 +82,7 @@ struct SettingsSheetView: View {
                                 }
                             }
                             .labelsHidden()
-                            .frame(width: 190)
+                            .fixedSize()
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)

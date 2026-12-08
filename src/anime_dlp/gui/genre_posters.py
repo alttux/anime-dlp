@@ -1,9 +1,8 @@
 """Статичные обложки жанров, сгенерированные нейросетью (NanoBanana) —
-промпты лежат в genre-posters-prompts/ в корне репозитория. В отличие от
-обложек аниме, эти постеры не качаются по сети и не кэшируются на диск:
-они — часть пакета (src/anime_dlp/gui/assets/genre_posters/) и попадают во
-Flatpak через package-data в pyproject.toml, а в сборку PyInstaller
-(macOS) — через --add-data (см. packaging/macos/build.sh)."""
+промпты лежат в docs/genre-posters-prompts/. В отличие от обложек аниме,
+эти постеры не качаются по сети и не кэшируются на диск: они — часть
+пакета (src/anime_dlp/gui/assets/genre_posters/) и попадают во Flatpak
+и в macOS-бандл через package-data / bundle_python.py."""
 
 from functools import lru_cache
 from importlib import resources

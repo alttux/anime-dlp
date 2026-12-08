@@ -43,7 +43,7 @@ jobs:
         id: flatpak-builder
         with:
           bundle: ${{ steps.artifact-info.outputs.bundle }}
-          manifest-path: flatpak/io.github.alttux.AnimeDlp.yml
+          manifest-path: packaging/flatpak/io.github.alttux.AnimeDlp.yml
           cache-key: flatpak-builder-${{ github.sha }}
 
       - uses: actions/upload-artifact@v4

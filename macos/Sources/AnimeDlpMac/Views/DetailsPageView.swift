@@ -275,7 +275,7 @@ struct DetailsPageView: View {
                         }
                     }
                     .labelsHidden()
-                    .frame(maxWidth: 420)
+                    .fixedSize()
                 }
             }
             .padding(.horizontal, 16)

@@ -19,7 +19,7 @@ class MacOSBridgeTests(unittest.TestCase):
         self.tmp_path = Path(self.tmp.name)
 
         from anime_dlp import config
-        from anime_dlp.core import favorites, settings, translations, watch_history
+        from anime_dlp.core import favorites, settings, token_manager, translations, watch_history
 
         self.patches = [
             mock.patch.object(config, "DATA_DIR", self.tmp_path / "data"),
@@ -28,6 +28,7 @@ class MacOSBridgeTests(unittest.TestCase):
             mock.patch.object(settings, "DATA_DIR", self.tmp_path / "data"),
             mock.patch.object(settings, "DOWNLOAD_DIR", self.tmp_path / "downloads"),
             mock.patch.object(favorites, "DATA_DIR", self.tmp_path / "data"),
+            mock.patch.object(token_manager, "DATA_DIR", self.tmp_path / "data"),
             mock.patch.object(translations, "DATA_DIR", self.tmp_path / "data"),
             mock.patch.object(watch_history, "CACHE_DIR", self.tmp_path / "cache"),
         ]

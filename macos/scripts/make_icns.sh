@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Генерирует AnimeDlp.icns из SVG-иконки проекта (data/icons/...svg).
+# Генерирует AnimeDlp.icns из SVG-иконки проекта (packaging/linux/icons/...svg).
 # Требует rsvg-convert (brew install librsvg) и iconutil (входит в macOS).
 set -euo pipefail
 
-SRC_SVG="data/icons/io.github.alttux.AnimeDlp.svg"
-ICONSET_DIR="packaging/macos/AnimeDlp.iconset"
-OUT_ICNS="packaging/macos/AnimeDlp.icns"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+
+SRC_SVG="$REPO_ROOT/packaging/linux/icons/io.github.alttux.AnimeDlp.svg"
+ICONSET_DIR="$SCRIPT_DIR/AnimeDlp.iconset"
+OUT_ICNS="$SCRIPT_DIR/AnimeDlp.icns"
 
 rm -rf "$ICONSET_DIR"
 mkdir -p "$ICONSET_DIR"

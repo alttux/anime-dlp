@@ -3,10 +3,10 @@ name: Create Release
 # Единая точка версионирования проекта. При каждом пуше в main, который
 # затрагивает код (не только доки), этот workflow сам увеличивает
 # patch-версию в pyproject.toml (и синхронизированном
-# data/io.github.alttux.AnimeDlp.metainfo.xml) через scripts/bump_version.py,
+# packaging/linux/io.github.alttux.AnimeDlp.metainfo.xml) через scripts/bump_version.py,
 # коммитит и пушит это изменение обратно в main от имени github-actions[bot]
 # — версия больше нигде вручную не бампается (ни разработчиком, ни
-# build.sh/flatpak/build.sh). Затем создаёт и пушит тег v<версия>, создаёт
+# packaging/build_package.sh / packaging/flatpak/build.sh). Затем создаёт и пушит тег v<версия>, создаёт
 # под него GitHub Release (`gh release create`, с автоматически
 # сгенерированными release notes) и запускает сборки macOS/Flatpak
 # как reusable workflows — они прикрепляют собранные файлы (со встроенной
@@ -28,7 +28,7 @@ on:
       - "**.md"
       - "**.MD"
       - "LICENSE.txt"
-      - "screenshots/**"
+      - "docs/**"
   workflow_dispatch:
 
 permissions:

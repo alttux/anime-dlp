@@ -43,16 +43,11 @@ if IS_FLATPAK:
         os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")
     )
     DOWNLOAD_DIR = Path.home() / "Downloads"
-elif IS_FROZEN:
+else:
     DATA_DIR = _user_data_dir()
     DOWNLOAD_DIR = Path.home() / "Downloads"
-else:
-    DATA_DIR = BASE_DIR
-    DOWNLOAD_DIR = BASE_DIR / "downloads"
 
-# Кэш (обложки, метаданные) всегда хранится в настоящей пользовательской
-# cache-директории, даже при запуске из исходников — в отличие от DATA_DIR,
-# кэшу незачем засорять дерево исходников.
+# Кэш (обложки, метаданные) всегда хранится в пользовательской cache-директории.
 if IS_FLATPAK:
     CACHE_DIR = (
         Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "anime-dlp"

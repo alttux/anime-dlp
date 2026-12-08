@@ -2,7 +2,8 @@
 # Builds standalone native macOS application dist/AnimeDlp.app (SwiftUI + Liquid Glass + AVKit + PythonKit).
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 cd "$REPO_ROOT"
 
 APP_NAME="AnimeDlp"
@@ -23,10 +24,11 @@ if [ ! -x "$SWIFT_BIN" ]; then
   exit 1
 fi
 
-if [ ! -f "$REPO_ROOT/packaging/macos/AnimeDlp.icns" ]; then
+ICNS_PATH="$SCRIPT_DIR/AnimeDlp.icns"
+if [ ! -f "$ICNS_PATH" ]; then
   echo "=== Generating AnimeDlp.icns ==="
-  chmod +x "$REPO_ROOT/packaging/macos/make_icns.sh"
-  "$REPO_ROOT/packaging/macos/make_icns.sh"
+  chmod +x "$SCRIPT_DIR/make_icns.sh"
+  "$SCRIPT_DIR/make_icns.sh"
 fi
 
 echo "=== Assembling ${APP_BUNDLE} ==="
@@ -37,7 +39,7 @@ cp "$SWIFT_BIN" "$CONTENTS_DIR/MacOS/${APP_NAME}"
 chmod 755 "$CONTENTS_DIR/MacOS/${APP_NAME}"
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$CONTENTS_DIR/MacOS/${APP_NAME}" 2>/dev/null || true
 
-cp "$REPO_ROOT/packaging/macos/AnimeDlp.icns" "$CONTENTS_DIR/Resources/AnimeDlp.icns"
+cp "$ICNS_PATH" "$CONTENTS_DIR/Resources/AnimeDlp.icns"
 cp "$REPO_ROOT/macos/Sources/AnimeDlpMac/Resources/macos_bridge.py" "$CONTENTS_DIR/Resources/macos_bridge.py"
 
 cat > "$CONTENTS_DIR/Info.plist" <<EOF
@@ -84,7 +86,7 @@ if [ ! -d "$VENV_PATH" ]; then
   exit 1
 fi
 
-"$VENV_PATH/bin/python" "$REPO_ROOT/macos/bundle_python.py" \
+"$VENV_PATH/bin/python" "$SCRIPT_DIR/bundle_python.py" \
   --app "$APP_BUNDLE" \
   --repo-root "$REPO_ROOT" \
   --venv "$VENV_PATH" \

@@ -2,11 +2,11 @@
 """Увеличивает patch-версию проекта на 1.
 
 Меняет version в pyproject.toml и синхронизирует с ней версию/дату самого
-свежего <release> в data/io.github.alttux.AnimeDlp.metainfo.xml — это
+свежего <release> в packaging/linux/io.github.alttux.AnimeDlp.metainfo.xml — это
 единственные два места, где версия хранится статически. Вызывается
 автоматически из .github/workflows/release.yml при каждом пуше в main
-(см. CLAUDE.md → «Сборка и версионирование»); build.sh/flatpak/build.sh
-версию больше не бампают, чтобы не расходиться с CI.
+(см. AGENTS.md → «Сборка и версионирование»); packaging/build_package.sh и
+packaging/flatpak/build.sh версию не бампают, чтобы не расходиться с CI.
 """
 
 import re
@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PYPROJECT = ROOT / "pyproject.toml"
-METAINFO = ROOT / "data" / "io.github.alttux.AnimeDlp.metainfo.xml"
+METAINFO = ROOT / "packaging" / "linux" / "io.github.alttux.AnimeDlp.metainfo.xml"
 
 VERSION_RE = re.compile(r'^version = "(\d+)\.(\d+)\.(\d+)"$', re.MULTILINE)
 RELEASE_RE = re.compile(r'(<release version=")[^"]+(" date=")[^"]+(">)')

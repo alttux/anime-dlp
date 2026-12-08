@@ -79,32 +79,32 @@ flatpak install --user flathub org.gnome.Platform//49 org.gnome.Sdk//49
 Сборка и установка:
 
 ```bash
-cd flatpak
+cd packaging/flatpak
 flatpak-builder --force-clean --user --install --repo=repo build-dir io.github.alttux.AnimeDlp.yml
 ```
 
 Чтобы получить один файл `.flatpak` и передать его другому человеку:
 
 ```bash
-flatpak build-bundle repo ../anime-dlp.flatpak io.github.alttux.AnimeDlp
+flatpak build-bundle repo ../../dist/anime-dlp.flatpak io.github.alttux.AnimeDlp
 ```
 
-Все шаги выше объединены в `flatpak/build.sh` — скрипт сам проверит remote и
-рантайм, соберёт пакет и положит готовый `anime-dlp.flatpak` в корень проекта:
+Все шаги выше объединены в `packaging/flatpak/build.sh` — скрипт сам проверит remote и
+рантайм, соберёт пакет и положит готовый `dist/anime-dlp.flatpak`:
 
 ```bash
-./flatpak/build.sh
+./packaging/flatpak/build.sh
 ```
 
-> Зависимости Python зафиксированы (с хешами) в `flatpak/python3-deps.json`,
+> Зависимости Python зафиксированы (с хешами) в `packaging/flatpak/python3-deps.json`,
 > потому что во время сборки Flatpak нет доступа в сеть. Если вы поменяли
 > `requirements.txt`, пересоздайте этот файл:
 > ```bash
-> cd flatpak
+> cd packaging/flatpak
 > curl -sSLO https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/pip/flatpak-pip-generator.py
 > pip install "requirements-parser>=0.11.0,<1.0.0" "packaging>=23.0"
 > python flatpak-pip-generator.py --runtime='org.gnome.Sdk//49' \
->     --requirements-file=../requirements.txt --output python3-deps \
+>     --requirements-file=../../requirements.txt --output python3-deps \
 >     --ignore-installed=Pygments
 > ```
 > Флаг `--runtime` заставляет резолвить пакеты внутри SDK, чтобы версии
@@ -150,14 +150,14 @@ Flatpak — только для Linux, но CLI и GUI работают и на 
 
 > **Примечание:** поддержка Qt (PyQt6) и готовых сборок (`.exe`) для Windows
 > прекращена. Актуальная инструкция по запуску CLI и GTK-версии GUI на Windows
-> из исходного кода (через Python / MSYS2) — в **[WINDOWS.md](WINDOWS.md)**.
+> из исходного кода (через Python / MSYS2) — в **[docs/WINDOWS.md](docs/WINDOWS.md)**.
 
-**macOS**: готовый **`.dmg`-установщик** с GUI (GTK4 + libadwaita, ffmpeg
-внутрь не входит) собирается автоматически в CI на каждый релизный тег —
-скачать можно во вкладке [Releases][releases], либо для последнего коммита
-в `main` — во вкладке [Actions][actions-macos] → workflow "macOS build" →
-артефакты сборки. Откройте `.dmg` и перетащите `AnimeDlp.app` в
-`Applications`.
+**macOS**: готовый **`.dmg`-установщик** с нативным SwiftUI-клиентом (Liquid Glass,
+AVKit-плеер; ffmpeg для HLS-серий при необходимости ставится отдельно) собирается
+автоматически в CI на каждый релизный тег — скачать можно во вкладке
+[Releases][releases], либо для последнего коммита в `main` — во вкладке
+[Actions][actions-macos] → workflow "macOS build" → артефакты сборки. Откройте
+`.dmg` и перетащите `AnimeDlp.app` в `Applications`.
 
 [releases]: https://github.com/alttux/anime-dlp/releases
 [actions-macos]: https://github.com/alttux/anime-dlp/actions/workflows/macos-build.yml
@@ -170,9 +170,9 @@ Flatpak — только для Linux, но CLI и GUI работают и на 
 > Токен Kodik и папка загрузок по умолчанию (если не указан `-d`) для
 > macOS-приложения — `~/Library/Application Support/anime-dlp` и `~/Downloads`.
 
-Собрать `.dmg` для macOS самостоятельно из исходников можно скриптами в
-`packaging/macos/` (`make_icns.sh` + `build.sh`) — именно они используются в
-CI, см. `.github/workflows/macos-build.yml`.
+Собрать `.app` и `.dmg` для macOS самостоятельно из исходников можно скриптами в
+`macos/scripts/` (`make_icns.sh`, `build_app.sh`, `build_dmg.sh` — см. также
+`macos/README.md`), а также через `.github/workflows/macos-build.yml`.
 
 **Графический интерфейс (GUI)** на Linux и macOS собирается из исходников,
 так как готовых pip-колёс GTK4/libadwaita для этих платформ (кроме Linux)
@@ -221,11 +221,10 @@ python3 -m build
 pip install dist/anime_dlp-*.whl
 ```
 
-Либо через `./build.sh` — он делает то же самое, но перед сборкой
-автоматически увеличивает patch-версию в `pyproject.toml` на 1 (см.
-`scripts/bump_version.py`), чтобы у каждой новой сборки была своя версия.
-Тот же скрипт версии дергает и `flatpak/build.sh`, так что версия одна общая
-для wheel/sdist и для Flatpak-пакета.
+Либо через `./packaging/build_package.sh` — он делает то же самое. Версия
+увеличивается автоматически в CI (`.github/workflows/release.yml` →
+`scripts/bump_version.py`), так что локальные скрипты (`packaging/build_package.sh`,
+`packaging/flatpak/build.sh`) используют версию из `pyproject.toml`.
 
 ---
 
@@ -277,23 +276,23 @@ anime-dlp --gui
 затрагивается.
 
 <p align="center">
-  <img src="screenshots/screenshot_1.png" width="49%" alt="Главая" />
-  <img src="screenshots/screenshot_2.png" width="49%" alt="Категории" />
-  <img src="screenshots/screenshot_3.png" width="49%" alt="Избранное" />
-  <img src="screenshots/screenshot_6.png" width="49%" alt="О программе" />
+  <img src="docs/screenshots/screenshot_1.png" width="49%" alt="Главая" />
+  <img src="docs/screenshots/screenshot_2.png" width="49%" alt="Категории" />
+  <img src="docs/screenshots/screenshot_3.png" width="49%" alt="Избранное" />
+  <img src="docs/screenshots/screenshot_6.png" width="49%" alt="О программе" />
 </p>
 <p align="center">
-  <img src="screenshots/screenshot_5.png" width="49%" alt="Поиск на русском" />
-  <img src="screenshots/screenshot_4.png" width="49%" alt="Поиск на английском" />
+  <img src="docs/screenshots/screenshot_5.png" width="49%" alt="Поиск на русском" />
+  <img src="docs/screenshots/screenshot_4.png" width="49%" alt="Поиск на английском" />
 </p>
 <p align="center">
-  <img src="screenshots/screenshot_7.png" width="49%" alt="Информация об аниме" />
-  <img src="screenshots/screenshot_8.png" width="49%" alt="Выбор озвучки" />
-  <img src="screenshots/screenshot_9.png" width="49%" alt="Выбор серий для скачивания" />
-  <img src="screenshots/screenshot_10.png" width="49%" alt="Скачивание аниме" />
+  <img src="docs/screenshots/screenshot_7.png" width="49%" alt="Информация об аниме" />
+  <img src="docs/screenshots/screenshot_8.png" width="49%" alt="Выбор озвучки" />
+  <img src="docs/screenshots/screenshot_9.png" width="49%" alt="Выбор серий для скачивания" />
+  <img src="docs/screenshots/screenshot_10.png" width="49%" alt="Скачивание аниме" />
 </p>
 <p align="center">
-  <img src="screenshots/screenshot_11.png" width="49%" alt="Страница после загрузки" />
+  <img src="docs/screenshots/screenshot_11.png" width="49%" alt="Страница после загрузки" />
 </p>
 <p align="center">
   
@@ -403,6 +402,11 @@ anime-dlp/
 │       ├── episodes.py         # Пакетное скачивание серий (общее для CLI и GUI)
 │       ├── http.py             # Потоковые keep-alive HTTP-сессии с retry-политикой
 │       └── token_manager.py    # Хранение и получение Kodik-токена
+├── macos/                      # Нативный macOS GUI (SwiftUI + AVKit + PythonKit) и скрипты сборки .app/.dmg
+├── packaging/                  # Конфигурации и скрипты упаковки (Flatpak, Linux desktop/icons, PyInstaller, wheel/sdist)
+├── docs/                       # Документация (WINDOWS.md), скриншоты и промпты обложек жанров
+├── scripts/                    # Служебные скрипты (bump_version.py)
+├── tests/                      # Автотесты
 ├── pyproject.toml              # Метаданные и зависимости пакета
 ├── requirements.txt            # Зафиксированные версии зависимостей
 └── LICENSE.txt                 # Лицензия MIT

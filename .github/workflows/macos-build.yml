@@ -18,17 +18,9 @@ permissions:
 
 jobs:
   build-arm64:
-    name: macOS aarch64 (.app + .dmg)
-    # Не ниже macos-15: Homebrew поддерживает только macOS 15+ и готовых
-    # бутылок под Sonoma (14) больше не выпускает — на macos-14 gtk4/
-    # libadwaita/librsvg/py3cairo собирались из исходников и падали
-    # («python@3.15 not present or broken»).
-    runs-on: macos-15
+    name: macOS aarch64 (SwiftUI .app + .dmg)
+    runs-on: macos-26
     env:
-      # pygobject3/py3cairo из Homebrew собраны только под те версии Python,
-      # что формула перечисляет в зависимостях сборки (сейчас 3.14 и 3.15).
-      # Под 3.13 их больше нет — venv с --system-site-packages не видел бы gi.
-      # 3.14, а не 3.15: её уже поддерживает PyInstaller.
       PYTHON_FORMULA: python@3.14
 
     steps:
@@ -42,38 +34,26 @@ jobs:
 
       - name: Install Homebrew dependencies
         run: |
-          echo "=== DEBUG: Installing Homebrew packages ==="
           brew update
-          brew install "$PYTHON_FORMULA" gtk4 libadwaita adwaita-icon-theme \
-                        gobject-introspection pygobject3 py3cairo librsvg \
-                        gstreamer create-dmg
-          brew link --overwrite libadwaita
-          brew list --formula | grep -E "($PYTHON_FORMULA|gtk4|libadwaita|gobject-introspection|pygobject3|py3cairo|librsvg|gstreamer)"
+          brew install "$PYTHON_FORMULA" librsvg create-dmg
 
-      - name: Prepare Homebrew virtual environment
+      - name: Prepare Python virtual environment
         run: |
           PYTHON_PATH="$(brew --prefix "$PYTHON_FORMULA")/bin/python${PYTHON_FORMULA#python@}"
-          "$PYTHON_PATH" -m venv .venv-homebrew --system-site-packages
-          source .venv-homebrew/bin/activate
-          # Сразу и понятно падаем, если Homebrew снова сменит версию Python
-          # у pygobject3, а не через три шага внутри PyInstaller.
-          python -c "import gi, cairo; print('PyGObject', gi.__version__, 'for', __import__('sys').version)" \
-            || { echo "::error::pygobject3 из Homebrew не собран под $PYTHON_FORMULA — обновите PYTHON_FORMULA"; exit 1; }
+          "$PYTHON_PATH" -m venv .venv
+          source .venv/bin/activate
           python -m pip install --upgrade pip wheel
-          python -m pip install . PyInstaller pyinstaller-hooks-contrib
-          pip list | grep -iE "(anime.dlp|PyInstaller)"
+          python -m pip install .
 
       - name: Generate app icon (.icns)
         run: |
-          source .venv-homebrew/bin/activate
-          chmod +x packaging/macos/make_icns.sh
-          ./packaging/macos/make_icns.sh
+          chmod +x macos/scripts/make_icns.sh
+          ./macos/scripts/make_icns.sh
 
-      - name: Build .app bundle with PyInstaller
+      - name: Build native .app bundle
         run: |
-          source .venv-homebrew/bin/activate
-          chmod +x packaging/macos/build.sh
-          ./packaging/macos/build.sh
+          chmod +x macos/scripts/build_app.sh
+          ./macos/scripts/build_app.sh
 
       - name: Determine artifact names
         id: artifact-info
@@ -85,46 +65,18 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "dmg=AnimeDlp-macOS-${VERSION}-arm64.dmg" >> "$GITHUB_OUTPUT"
 
-      - name: Set app bundle version
-        run: |
-          VERSION="${{ steps.artifact-info.outputs.version }}"
-          PLIST="dist/AnimeDlp.app/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST" \
-            || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $VERSION" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$PLIST" \
-            || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $VERSION" "$PLIST"
-
       - name: Verify build outputs
         run: |
-          echo "=== DEBUG: dist directory ==="
           ls -la dist/
           if [ ! -d "dist/AnimeDlp.app" ]; then
-            echo "=== ERROR: dist/AnimeDlp.app not found ==="
+            echo "::error::dist/AnimeDlp.app not found"
             exit 1
           fi
           if [ ! -x "dist/AnimeDlp.app/Contents/MacOS/AnimeDlp" ]; then
-            echo "=== ERROR: AnimeDlp executable missing/not executable ==="
+            echo "::error::AnimeDlp executable missing/not executable"
             exit 1
           fi
-          echo "=== DEBUG: App bundle size: $(du -sh dist/AnimeDlp.app) ==="
-
-      - name: Smoke-test bundled GUI imports and GStreamer
-        run: |
-          source .venv-homebrew/bin/activate
-          GI_TYPELIB_PATH="dist/AnimeDlp.app/Contents/Frameworks/gi_typelibs" \
-          XDG_DATA_DIRS="dist/AnimeDlp.app/Contents/Frameworks/share" \
-          python3 -c "
-          import gi
-          gi.require_version('Gtk', '4.0')
-          gi.require_version('Adw', '1')
-          gi.require_version('Gst', '1.0')
-          from gi.repository import Adw, Gtk, Gst
-          Adw.init()
-          Gst.init(None)
-          print('GTK', Gtk.get_major_version(), Gtk.get_minor_version())
-          print('Adwaita', Adw.MAJOR_VERSION, Adw.MINOR_VERSION)
-          print('GStreamer', Gst.version_string())
-          "
+          echo "App bundle size: $(du -sh dist/AnimeDlp.app)"
 
       - name: Create .dmg installer
         run: |
@@ -138,7 +90,7 @@ jobs:
             "dist/$DMG_NAME" \
             "dist/AnimeDlp.app" || true
           if [ ! -f "dist/$DMG_NAME" ]; then
-            echo "=== ERROR: DMG not created ==="
+            echo "::error::DMG not created"
             ls -la dist/
             exit 1
           fi

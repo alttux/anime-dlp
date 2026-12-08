@@ -16,13 +16,19 @@
 Из корня репозитория (при наличии `.venv` с установленными зависимостями `anime-dlp`):
 
 ```bash
-./macos/build_app.sh
+./macos/scripts/build_app.sh
 ```
 
 Скрипт компилирует Release-бинарник Swift, встраивает внутрь бандла перемещаемый `Python.framework`, зависимости `site-packages` и обложки категорий, перепривязывает системные пути `.dylib`/`.so` на `@loader_path`/`@rpath`, подписывает бандл ad-hoc подписью и сохраняет готовое автономное приложение в:
 
 ```
 dist/AnimeDlp.app
+```
+
+Для упаковки `.app` в `.dmg` можно использовать:
+
+```bash
+./macos/scripts/build_dmg.sh dist/AnimeDlp.app
 ```
 
 ## Запуск в режиме разработки

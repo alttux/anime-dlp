@@ -18,8 +18,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let fm = FileManager.default
         let cwd = URL(fileURLWithPath: fm.currentDirectoryPath)
         let candidates = [
-            cwd.appendingPathComponent("packaging/macos/AnimeDlp.icns"),
-            cwd.deletingLastPathComponent().appendingPathComponent("packaging/macos/AnimeDlp.icns"),
+            cwd.appendingPathComponent("macos/scripts/AnimeDlp.icns"),
+            cwd.appendingPathComponent("scripts/AnimeDlp.icns"),
+            cwd.deletingLastPathComponent().appendingPathComponent("macos/scripts/AnimeDlp.icns"),
         ]
         for url in candidates where fm.fileExists(atPath: url.path) {
             if let icon = NSImage(contentsOf: url) {

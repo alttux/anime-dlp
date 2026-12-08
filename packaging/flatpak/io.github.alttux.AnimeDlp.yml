@@ -32,20 +32,22 @@ modules:
     buildsystem: simple
     build-commands:
       - pip3 install --no-deps --no-build-isolation --prefix=${FLATPAK_DEST} .
-      - install -Dm644 data/io.github.alttux.AnimeDlp.desktop
+      - install -Dm644 packaging/linux/io.github.alttux.AnimeDlp.desktop
         ${FLATPAK_DEST}/share/applications/io.github.alttux.AnimeDlp.desktop
-      - install -Dm644 data/io.github.alttux.AnimeDlp.metainfo.xml
+      - install -Dm644 packaging/linux/io.github.alttux.AnimeDlp.metainfo.xml
         ${FLATPAK_DEST}/share/metainfo/io.github.alttux.AnimeDlp.metainfo.xml
-      - install -Dm644 data/icons/io.github.alttux.AnimeDlp.svg
+      - install -Dm644 packaging/linux/icons/io.github.alttux.AnimeDlp.svg
         ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/io.github.alttux.AnimeDlp.svg
     sources:
       - type: dir
-        path: ..
+        path: ../..
         skip:
           - .git
           - .venv
           - build
           - dist
-          - flatpak/.flatpak-builder
-          - flatpak/build-dir
-          - screenshots
+          - macos/.build
+          - packaging/flatpak/.flatpak-builder
+          - packaging/flatpak/build-dir
+          - docs/screenshots
+          - docs/genre-posters-prompts
