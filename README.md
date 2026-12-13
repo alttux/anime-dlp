@@ -152,7 +152,22 @@ Flatpak — только для Linux, но CLI и GUI работают и на 
 > прекращена. Актуальная инструкция по запуску CLI и GTK-версии GUI на Windows
 > из исходного кода (через Python / MSYS2) — в **[docs/WINDOWS.md](docs/WINDOWS.md)**.
 
-**macOS**: готовый **`.dmg`-установщик** с нативным SwiftUI-клиентом (Liquid Glass,
+**macOS (Homebrew)**: установить нативное macOS-приложение (Apple Silicon) и CLI можно из собственного tap [`alttux/homebrew-tap`](https://github.com/alttux/homebrew-tap):
+
+```bash
+brew tap alttux/tap
+brew trust alttux/tap   # требуется в Homebrew 7+ для установки Cask
+
+# Нативное macOS-приложение (GUI)
+brew install --cask --no-quarantine alttux/tap/anime-dlp
+
+# CLI-версия (включает ffmpeg)
+brew install alttux/tap/anime-dlp-cli
+```
+
+> Если приложение установлено без флага `--no-quarantine` и macOS блокирует первый запуск, снимите атрибут карантина: `xattr -dr com.apple.quarantine /Applications/AnimeDlp.app`.
+
+**macOS (DMG)**: готовый **`.dmg`-установщик** с нативным SwiftUI-клиентом (Liquid Glass,
 AVKit-плеер; ffmpeg для HLS-серий при необходимости ставится отдельно) собирается
 автоматически в CI на каждый релизный тег — скачать можно во вкладке
 [Releases][releases], либо для последнего коммита в `main` — во вкладке

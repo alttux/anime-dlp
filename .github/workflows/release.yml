@@ -116,3 +116,61 @@ jobs:
     uses: ./.github/workflows/flatpak.yml
     with:
       tag_name: ${{ needs.tag.outputs.tag }}
+
+  homebrew:
+    name: Update Homebrew tap
+    needs: [tag, apple]
+    if: needs.tag.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check HOMEBREW_TAP_TOKEN
+        id: check-token
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN secret is not set; skipping Homebrew tap update"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fetch release checksums and update tap
+        if: steps.check-token.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: |
+          VERSION="${TAG#v}"
+          DMG_SHA256=$(gh release download "$TAG" -p "AnimeDlp-macOS-${VERSION}-arm64.dmg.sha256" -O - | awk '{print $1}')
+          if [ -z "$DMG_SHA256" ]; then
+            echo "::error::Failed to read DMG sha256 from release $TAG"
+            exit 1
+          fi
+
+          TARBALL_URL="https://github.com/alttux/anime-dlp/archive/refs/tags/${TAG}.tar.gz"
+          TARBALL_SHA256=$(curl -fsSL "$TARBALL_URL" | sha256sum | awk '{print $1}')
+          if [ -z "$TARBALL_SHA256" ]; then
+            echo "::error::Failed to compute tarball sha256 for $TAG"
+            exit 1
+          fi
+
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/alttux/homebrew-tap.git" /tmp/homebrew-tap
+          cd /tmp/homebrew-tap
+
+          sed -i -E "s/^  version \".*\"/  version \"${VERSION}\"/" Casks/anime-dlp.rb
+          sed -i -E "s/^  sha256 \".*\"/  sha256 \"${DMG_SHA256}\"/" Casks/anime-dlp.rb
+
+          sed -i -E "s|^  url \".*\"|  url \"${TARBALL_URL}\"|" Formula/anime-dlp-cli.rb
+          sed -i -E "s/^  sha256 \".*\"/  sha256 \"${TARBALL_SHA256}\"/" Formula/anime-dlp-cli.rb
+
+          if git diff --quiet; then
+            echo "Homebrew tap is already up to date"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore: update anime-dlp to ${VERSION}"
+          git push origin main
