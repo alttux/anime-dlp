@@ -50,9 +50,9 @@ anime-dlp --version
 
 # Графический интерфейс (GUI)
 Вместо консольного диалога на Linux/Windows программу можно запустить с флагом
-`--gui` (GTK4 + libadwaita), а на macOS — через нативный SwiftUI-клиент
-(`macos/`, интегрируется с `anime_dlp.core` через `PythonKit` и
-`macos_bridge.py`).
+`--gui` (GTK4 + libadwaita), а на Apple-платформах (macOS, iOS, iPadOS) — через
+единый нативный SwiftUI-клиент (`apple/`, интегрируется с `anime_dlp.core` через
+`PythonKit`, встроенный `Python.xcframework` и `apple_bridge.py`).
 
 Главная страница разбита на четыре вкладки (`home_page.py` / `MainWindowView.swift`):
 1. **Главное** (`catalog_tab.py`) — сетка популярных аниме по рейтингу
@@ -135,16 +135,19 @@ anime-dlp/
 │       ├── episodes.py            # Пакетное скачивание серий
 │       ├── http.py                # Потоковые keep-alive HTTP-сессии с retry-политикой
 │       └── token_manager.py       # Хранение, получение и удаление Kodik-токена
-├── macos/                         # Нативный macOS GUI (macOS 26+, SwiftUI + Liquid Glass + AVKit)
-│   ├── Package.swift              # SwiftPM-конфиг (PythonKit)
-│   ├── README.md                  # Документация и команды сборки macOS-клиента
-│   ├── Sources/AnimeDlpMac/       # Исходники SwiftUI-приложения и Resources/macos_bridge.py
-│   └── scripts/                   # Сборка .app/.dmg и иконки
-│       ├── AnimeDlp.icns          # Иконка macOS-приложения
-│       ├── make_icns.sh           # SVG (packaging/linux/icons/) → AnimeDlp.icns
-│       ├── build_app.sh           # Сборка автономного dist/AnimeDlp.app
-│       ├── bundle_python.py       # Упаковка relocatable Python + site-packages в .app
-│       └── build_dmg.sh           # Создание .dmg-установщика через hdiutil
+├── apple/                         # Единый нативный Apple GUI (macOS/iOS/iPadOS 26+, SwiftUI + Liquid Glass + AVKit + Handoff)
+│   ├── project.yml                # Единый multiplatform XcodeGen-конфиг (PythonKit + Python.xcframework)
+│   ├── Info.plist                 # Генерируемый Info.plist (NSUserActivityTypes, UIFileSharingEnabled, UIBackgroundModes)
+│   ├── README.md                  # Документация и команды сборки Apple-клиента
+│   ├── Assets.xcassets/           # 3D Light/Dark/Tinted AppIcon + AboutAppIcon
+│   ├── Sources/AnimeDlp/          # Исходники SwiftUI-приложения и Resources/apple_bridge.py
+│   └── scripts/                   # Подготовка Python.xcframework и сборка .app/.dmg/.ipa
+│       ├── open_xcode.sh          # Подготовка рантайма + xcodegen + открытие AnimeDlp.xcodeproj
+│       ├── prepare_python_runtime.sh  # BeeWare Python 3.14 XCFramework + pure-Python site-packages
+│       ├── xcode_install_python.sh    # Xcode Build Phase (iOS .fwork / macOS site-packages)
+│       ├── build_macos.sh         # Сборка автономного Release dist/AnimeDlp.app + --self-test
+│       ├── build_dmg.sh           # Создание .dmg-установщика через hdiutil
+│       └── build_ipa.sh           # Сборка Release unsigned dist/AnimeDlp.ipa
 ├── packaging/                     # Конфигурации и скрипты упаковки дистрибутивов
 │   ├── build_package.sh           # Сборка Python-пакета (wheel/sdist) в dist/
 │   ├── flatpak/                   # Манифест, зависимости и сборка Flatpak
@@ -167,7 +170,7 @@ anime-dlp/
 ├── .github/workflows/
 │   ├── release.yml                # CI: авто-бамп версии, тег, GitHub Release, вызов сборок
 │   ├── flatpak.yml                # CI: сборка Flatpak (Linux)
-│   └── macos-build.yml            # CI: сборка нативного macOS .app + .dmg (SwiftUI, arm64)
+│   └── apple-build.yml            # CI: сборка единого Apple-проекта (macOS .dmg + iOS/iPadOS .ipa, arm64)
 ├── pyproject.toml                 # Метаданные и зависимости пакета
 ├── requirements.txt               # Зафиксированные версии зависимостей
 ├── README.md                      # Основная документация
@@ -183,15 +186,16 @@ anime-dlp/
   `scripts/bump_version.py`, который обновляет `pyproject.toml` и
   `packaging/linux/io.github.alttux.AnimeDlp.metainfo.xml`, коммитит изменение
   от имени `github-actions[bot]`, создаёт тег `v<версия>`, GitHub Release и
-  запускает `macos-build.yml` и `flatpak.yml`.
+  запускает `apple-build.yml` и `flatpak.yml`.
 - Локальные скрипты сборки (`./packaging/build_package.sh`,
-  `./packaging/flatpak/build.sh`, `./macos/scripts/build_app.sh`) версию **не
-  трогают** и сохраняют все артефакты в `dist/`.
-- macOS (`.github/workflows/macos-build.yml`, `runs-on: macos-26`, `arm64`):
-  ставит `python@3.14`, `librsvg`, `create-dmg` через Homebrew, создаёт `.venv`
-  с `pip install .`, генерирует иконку (`macos/scripts/make_icns.sh`),
-  собирает автономный `dist/AnimeDlp.app` (`macos/scripts/build_app.sh` — Swift
-  Release + embedded Python + ad-hoc codesign + `--self-test`), упаковывает в
-  `.dmg` через `create-dmg` и прикрепляет к GitHub Release.
+  `./packaging/flatpak/build.sh`, `./apple/scripts/build_macos.sh`,
+  `./apple/scripts/build_ipa.sh`) версию **не трогают** и сохраняют все
+  артефакты в `dist/`.
+- Apple (`.github/workflows/apple-build.yml`, `runs-on: macos-26`, `arm64`):
+  ставит `python@3.14`, `xcodegen`, `create-dmg` через Homebrew, создаёт `.venv`
+  с `pip install .`, прогоняет unit-тесты, собирает из единого `apple/project.yml`
+  автономный `dist/AnimeDlp.app` (`apple/scripts/build_macos.sh` + `--self-test`),
+  упаковывает `.dmg` через `create-dmg`, собирает unsigned `.ipa`
+  (`apple/scripts/build_ipa.sh`) и прикрепляет оба артефакта с `.sha256` к GitHub Release.
 - Flatpak — только для Linux (`.github/workflows/flatpak.yml` и
   `./packaging/flatpak/build.sh`).

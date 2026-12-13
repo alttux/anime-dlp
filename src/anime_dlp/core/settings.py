@@ -8,6 +8,7 @@
 
 from datetime import datetime, timezone
 from pathlib import Path
+import sys
 import threading
 
 from anime_dlp import about
@@ -29,6 +30,14 @@ def _path() -> Path:
     return DATA_DIR / SETTINGS_FILE
 
 
+def _normalize_download_dir(data: dict) -> None:
+    # На iOS/iPadOS UUID контейнера приложения меняется при каждом обновлении
+    # или переустановке, а импорт бэкапа с macOS/Linux приносит чужой путь —
+    # поэтому всегда используем актуальную папку Documents текущего контейнера.
+    if sys.platform == "ios":
+        data["download_dir"] = str(DOWNLOAD_DIR)
+
+
 def _load_locked() -> dict:
     global _settings_data
     if _settings_data is None:
@@ -36,6 +45,7 @@ def _load_locked() -> dict:
         _settings_data = dict(DEFAULT_SETTINGS)
         if isinstance(raw, dict):
             _settings_data.update(raw)
+        _normalize_download_dir(_settings_data)
     return _settings_data
 
 
@@ -45,13 +55,16 @@ def _save_locked() -> None:
 
 def load_settings() -> dict:
     with _lock:
-        return dict(_load_locked())
+        data = _load_locked()
+        _normalize_download_dir(data)
+        return dict(data)
 
 
 def save_settings(settings: dict) -> None:
     with _lock:
         data = _load_locked()
         data.update(settings)
+        _normalize_download_dir(data)
         _save_locked()
 
 

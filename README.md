@@ -160,7 +160,7 @@ AVKit-плеер; ffmpeg для HLS-серий при необходимости
 `.dmg` и перетащите `AnimeDlp.app` в `Applications`.
 
 [releases]: https://github.com/alttux/anime-dlp/releases
-[actions-macos]: https://github.com/alttux/anime-dlp/actions/workflows/macos-build.yml
+[actions-macos]: https://github.com/alttux/anime-dlp/actions/workflows/apple-build.yml
 
 > Для серий, которые Kodik отдаёт только через HLS, нужен **ffmpeg** в
 > `PATH`: на macOS — `brew install ffmpeg`, на Windows — `winget install ffmpeg`
@@ -170,9 +170,7 @@ AVKit-плеер; ffmpeg для HLS-серий при необходимости
 > Токен Kodik и папка загрузок по умолчанию (если не указан `-d`) для
 > macOS-приложения — `~/Library/Application Support/anime-dlp` и `~/Downloads`.
 
-Собрать `.app` и `.dmg` для macOS самостоятельно из исходников можно скриптами в
-`macos/scripts/` (`make_icns.sh`, `build_app.sh`, `build_dmg.sh` — см. также
-`macos/README.md`), а также через `.github/workflows/macos-build.yml`.
+Собрать нативное приложение для macOS (`.app` / `.dmg`) и iOS/iPadOS (`.ipa`) из исходников можно из единой директории `apple/` скриптами в `apple/scripts/` (`open_xcode.sh`, `build_macos.sh`, `build_dmg.sh`, `build_ipa.sh` — см. [`apple/README.md`](apple/README.md)), а также через `.github/workflows/apple-build.yml`.
 
 **Графический интерфейс (GUI)** на Linux и macOS собирается из исходников,
 так как готовых pip-колёс GTK4/libadwaita для этих платформ (кроме Linux)
@@ -402,7 +400,7 @@ anime-dlp/
 │       ├── episodes.py         # Пакетное скачивание серий (общее для CLI и GUI)
 │       ├── http.py             # Потоковые keep-alive HTTP-сессии с retry-политикой
 │       └── token_manager.py    # Хранение и получение Kodik-токена
-├── macos/                      # Нативный macOS GUI (SwiftUI + AVKit + PythonKit) и скрипты сборки .app/.dmg
+├── apple/                      # Единый нативный Apple GUI (macOS + iOS + iPadOS, SwiftUI + AVKit + PythonKit + XcodeGen) и скрипты сборки .app/.dmg/.ipa
 ├── packaging/                  # Конфигурации и скрипты упаковки (Flatpak, Linux desktop/icons, PyInstaller, wheel/sdist)
 ├── docs/                       # Документация (WINDOWS.md), скриншоты и промпты обложек жанров
 ├── scripts/                    # Служебные скрипты (bump_version.py)

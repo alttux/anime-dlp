@@ -10,7 +10,7 @@ name: Create Release
 # под него GitHub Release (`gh release create`, с автоматически
 # сгенерированными release notes) и запускает сборки macOS/Flatpak
 # как reusable workflows — они прикрепляют собранные файлы (со встроенной
-# версией — см. macos-build.yml) к уже существующему
+# версией — см. apple-build.yml) к уже существующему
 # релизу.
 #
 # Пуш от GITHUB_TOKEN не запускает workflow'ы повторно (стандартная защита
@@ -97,13 +97,13 @@ jobs:
             --title "${{ steps.bump.outputs.tag }}" \
             --generate-notes
 
-  macos:
-    name: macOS artifacts (ARM64)
+  apple:
+    name: Apple artifacts (macOS .dmg + iOS .ipa)
     needs: tag
     if: needs.tag.outputs.should_release == 'true'
     permissions:
       contents: write
-    uses: ./.github/workflows/macos-build.yml
+    uses: ./.github/workflows/apple-build.yml
     with:
       tag_name: ${{ needs.tag.outputs.tag }}
 

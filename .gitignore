@@ -182,8 +182,9 @@ favorites.json
 translations.json
 settings.json
 
-# Swift / macOS native GUI build artifacts
-macos/.build/
-macos/.swiftpm/
-macos/scripts/AnimeDlp.iconset/
+# Unified Apple native GUI build artifacts
+apple/Vendor/
+apple/BuildResources/
+apple/AnimeDlp.xcodeproj/
+apple/build/
 

@@ -27,6 +27,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from collections import deque
@@ -358,6 +359,11 @@ def _download_via_hls(
     on_progress: ProgressCallback | None,
     cancel_event: threading.Event | None,
 ):
+    if sys.platform == "ios":
+        raise RuntimeError(
+            "Скачивание этой серии недоступно на iOS/iPadOS (видео доступно только "
+            "в формате HLS, для которого требуется ffmpeg). Вы можете посмотреть серию онлайн."
+        )
     if shutil.which("ffmpeg") is None:
         raise RuntimeError(
             "Для скачивания этой серии требуется ffmpeg (видео доступно только "
