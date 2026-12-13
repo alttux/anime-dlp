@@ -143,7 +143,7 @@ jobs:
           TAG: ${{ needs.tag.outputs.tag }}
         run: |
           VERSION="${TAG#v}"
-          DMG_SHA256=$(gh release download "$TAG" -p "AnimeDlp-macOS-${VERSION}-arm64.dmg.sha256" -O - | awk '{print $1}')
+          DMG_SHA256=$(gh release download "$TAG" --repo "${{ github.repository }}" -p "AnimeDlp-macOS-${VERSION}-arm64.dmg.sha256" -O - | awk '{print $1}')
           if [ -z "$DMG_SHA256" ]; then
             echo "::error::Failed to read DMG sha256 from release $TAG"
             exit 1
