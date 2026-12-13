@@ -1,0 +1,84 @@
+name: AnimeDlp
+options:
+  bundleIdPrefix: io.github.alttux
+  deploymentTarget:
+    iOS: "26.0"
+    macOS: "26.0"
+  xcodeVersion: "26.0"
+  createIntermediateGroups: true
+
+packages:
+  PythonKit:
+    url: https://github.com/pvieito/PythonKit.git
+    branch: main
+
+targets:
+  AnimeDlp:
+    type: application
+    supportedDestinations: [iOS, macOS]
+    deploymentTarget:
+      iOS: "26.0"
+      macOS: "26.0"
+    sources:
+      - path: Sources/AnimeDlp
+        excludes:
+          - "Resources/**"
+      - path: Assets.xcassets
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDevelopmentRegion: ru
+        CFBundleDisplayName: Anime DLP
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.video
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UIBackgroundModes:
+          - audio
+        UILaunchScreen: {}
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSUserActivityTypes:
+          - io.github.alttux.AnimeDlp.watch
+          - io.github.alttux.AnimeDlp.viewAnime
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_NAME: AnimeDlp
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.alttux.AnimeDlp
+        MARKETING_VERSION: "1.0.29"
+        CURRENT_PROJECT_VERSION: "1.0.29"
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        CODE_SIGN_STYLE: Automatic
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+          - "@executable_path/../Frameworks"
+      configs:
+        Debug:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+    dependencies:
+      - package: PythonKit
+      - framework: Vendor/Python.xcframework
+        embed: true
+        codeSign: true
+    postBuildScripts:
+      - name: Embed Python Runtime & Site-Packages
+        script: |
+          "$PROJECT_DIR/scripts/xcode_install_python.sh"
+        basedOnDependencyAnalysis: false

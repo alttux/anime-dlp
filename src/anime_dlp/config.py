@@ -21,7 +21,7 @@ IS_FROZEN = getattr(sys, "frozen", False)
 def _user_data_dir() -> Path:
     if sys.platform == "win32":
         base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
-    elif sys.platform == "darwin":
+    elif sys.platform in ("darwin", "ios"):
         base = Path.home() / "Library" / "Application Support"
     else:
         base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
@@ -31,7 +31,7 @@ def _user_data_dir() -> Path:
 def _user_cache_dir() -> Path:
     if sys.platform == "win32":
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
-    elif sys.platform == "darwin":
+    elif sys.platform in ("darwin", "ios"):
         base = Path.home() / "Library" / "Caches"
     else:
         base = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
@@ -43,6 +43,11 @@ if IS_FLATPAK:
         os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")
     )
     DOWNLOAD_DIR = Path.home() / "Downloads"
+elif sys.platform == "ios":
+    DATA_DIR = _user_data_dir()
+    # В песочнице iOS/iPadOS пользовательская папка «Файлы» (UIFileSharingEnabled)
+    # отображает каталог Documents внутри контейнера приложения.
+    DOWNLOAD_DIR = Path.home() / "Documents"
 else:
     DATA_DIR = _user_data_dir()
     DOWNLOAD_DIR = Path.home() / "Downloads"
